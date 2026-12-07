@@ -9,3 +9,4 @@ dist/*.json
 examples/go/updater
 examples/go/updater.exe
 *.part
+.bat-test*/

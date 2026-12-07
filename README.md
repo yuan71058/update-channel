@@ -238,16 +238,15 @@ python client/updater.py update --config config/update.json --current 1.2.2 --ou
 | **Python** | [`client/updater.py`](client/updater.py) | 多镜像/续传/回退/幂等全部实测 |
 | **PowerShell** | [`client/update.ps1`](client/update.ps1) | 实测下载 + SHA256 校验 |
 | **C#** | [文档 5.6 节](docs/USAGE.md#56-cwpf--winforms--控制台) | 片段已用 `dotnet build` 编译验证 |
+| **Windows 自更新** | [`examples/windows`](examples/windows) | 实机跑通：等待运行中的主程序退出 → 替换 → 备份清理 → bat 自删，退出码 0 |
 
-Windows 自更新（exe 不能覆盖自己）正确做法是下载校验后交给独立 bat：
+Windows 上运行中的 exe 不能覆盖自己，必须交给独立进程。仓库里的 [`examples/windows/self-update.bat`](examples/windows/self-update.bat) 已经处理了等待超时强杀、替换重试、失败回滚和自删：
 
 ```bat
-@echo off
-:wait
-tasklist /fi "imagename eq app.exe" 2>nul | find /i "app.exe" >nul && (timeout /t 1 >nul & goto wait)
-move /y "%~dp0app-1.2.3.exe" "%LOCALAPPDATA%\app\app.exe"
-start "" "%LOCALAPPDATA%\app\app.exe"
+self-update.bat "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" "app.exe" --silent
 ```
+
+调用方式（C# / Python / Node / PowerShell 四种）、四个必踩的坑（CRLF、`timeout` 在重定向下失效、嵌套引号、UAC）和自测脚本见 👉 **[examples/windows/README.md](examples/windows/README.md)**
 
 ---
 
@@ -266,7 +265,8 @@ update-channel/
 │  └─ update.ps1               # 参考客户端（PowerShell）
 ├─ examples/
 │  ├─ go/                      # Go 示例（可编译）
-│  └─ node/update.mjs          # Node 示例（可运行）
+│  ├─ node/update.mjs          # Node 示例（可运行）
+│  └─ windows/                 # 自更新 bat + 四语言调用示例（实机验证）
 ├─ docs/USAGE.md               # 完整使用说明（8 章，含排错表）
 └─ test/                       # 本地联调用样例清单与配置
 ```
