@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -47,10 +48,13 @@ def candidates(url, mirrors, prefer_mirror=False):
     return uniq
 
 
-def fetch_manifest(urls, mirrors, timeout=20, prefer_mirror=False):
+def fetch_manifest(urls, mirrors, timeout=20, prefer_mirror=False, cache_bust=False):
     errors = []
     for u in urls:
         for cand in candidates(u, mirrors, prefer_mirror):
+            # raw.githubusercontent 有约 5 分钟 CDN 缓存，加时间戳绕过（只对 raw 生效）
+            if cache_bust and "raw.githubusercontent.com" in cand:
+                cand = f"{cand}{'&' if '?' in cand else '?'}t={int(time.time())}"
             try:
                 with http_get(cand, timeout=timeout) as r:
                     data = json.loads(r.read().decode("utf-8"))
@@ -136,7 +140,9 @@ def pick_asset(manifest, platform):
 
 def cmd_check(cfg, args):
     pref = bool(cfg.get("preferMirror", True))
-    manifest, src = fetch_manifest(cfg["manifestUrls"], cfg["mirrors"], prefer_mirror=pref)
+    bust = bool(cfg.get("cacheBust", False))
+    manifest, src = fetch_manifest(cfg["manifestUrls"], cfg["mirrors"],
+                                   prefer_mirror=pref, cache_bust=bust)
     remote = manifest["version"]
     info = {
         "status": "update_available" if is_newer(remote, args.current) else "up_to_date",

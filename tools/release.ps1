@@ -19,7 +19,8 @@ param(
     [string]$Repo,
     [string]$Tag,
     [switch]$NoUpload,
-    [switch]$Prerelease
+    [switch]$Prerelease,
+    [switch]$PushManifest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -95,6 +96,21 @@ if ($LASTEXITCODE -ne 0) { throw '上传失败' }
 if ($LASTEXITCODE -ne 0) { throw '上传清单失败' }
 
 if (-not $Prerelease) { & $gh release edit $Tag --repo $Repo --latest | Out-Null }
+
+# 同步一份到仓库根目录，这就是客户端检查版本用的固定地址：
+# https://raw.githubusercontent.com/<repo>/main/latest.json
+if ($PushManifest) {
+    $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
+    Copy-Item -LiteralPath $manifestPath -Destination (Join-Path $repoRoot 'latest.json') -Force
+    Push-Location $repoRoot
+    try {
+        & git add latest.json
+        & git -c user.name='release-bot' -c user.email='release-bot@users.noreply.github.com' commit -m "chore: 更新 latest.json -> $Version" | Out-Null
+        & git push
+        if ($LASTEXITCODE -ne 0) { Write-Warning '清单已写入本地，但 git push 失败，请手动推送' }
+        else { Write-Host "已推送固定清单: latest.json ($Version)" -ForegroundColor Green }
+    } finally { Pop-Location }
+}
 
 Write-Host "`n发布完成: https://github.com/$Repo/releases/tag/$Tag" -ForegroundColor Green
 Write-Host "清单地址: https://github.com/$Repo/releases/latest/download/latest.json" -ForegroundColor Green

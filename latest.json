@@ -1,0 +1,10 @@
+{
+  "app": "fnos-play",
+  "version": "0.0.1",
+  "channel": "stable",
+  "tag": "",
+  "repo": "yuan71058/update-channel",
+  "published_at": "2026-12-07T12:10:00Z",
+  "notes": "占位版本，用于验证固定地址的版本检查；首次正式发版后会被自动覆盖",
+  "assets": []
+}

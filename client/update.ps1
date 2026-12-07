@@ -51,11 +51,16 @@ function Test-Newer([string]$remote, [string]$local) {
 $manifest = $null
 foreach ($u in $cfg.manifestUrls) {
     foreach ($c in Get-Candidates $u) {
+        $target = $c
+        if ($cfg.cacheBust -and $target -match 'raw\.githubusercontent\.com') {
+            $sep = if ($target -match '\?') { '&' } else { '?' }
+            $target = $target + $sep + 't=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        }
         try {
-            $raw = & $curl -sSL --max-time 20 --retry 2 -A 'AutoUpdater/1.1' $c
+            $raw = & $curl -sSL --max-time 20 --retry 2 -A 'AutoUpdater/1.1' $target
             if ($LASTEXITCODE -eq 0 -and $raw) {
                 $manifest = $raw | ConvertFrom-Json
-                Write-Host "[manifest] OK $c" -ForegroundColor DarkGray
+                Write-Host "[manifest] OK $target" -ForegroundColor DarkGray
                 break
             }
         } catch { }
