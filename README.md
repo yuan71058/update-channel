@@ -45,28 +45,35 @@
 
 ```mermaid
 flowchart LR
-    subgraph 发布端
-        A[打包 build/app.zip] --> B[tools/publish.py]
+    subgraph PUB["发布端"]
+        A["打包产物<br/>build/app.zip"] --> B["tools/publish.py"]
     end
-    B --> C[(GitHub Release<br/>app-1.2.3.zip + latest.json)]
-    B --> D[仓库根 latest.json]
-    subgraph 加速层
-        C -.A形/B形转发.-> M1[ghgo.de5.net]
-        C -.A形/B形转发.-> M2[gh-proxy.com]
-        C -.A形/B形转发.-> M3[其他 5 个镜像]
+    subgraph GH["GitHub"]
+        C["Release<br/>app-1.2.3.zip + latest.json"]
+        D["仓库根 latest.json"]
     end
-    subgraph 客户端
-        M1 --> E[取清单 latest.json]
-        M2 --> E
-        M3 --> E
-        D --> E
-        E --> F{版本比当前新?}
-        F -- 否 --> G[什么都不做]
-        F -- 是 --> H[下载 .part 续传]
-        H --> I{SHA256 一致?}
-        I -- 否 --> H
-        I -- 是 --> J[原子替换 + 重启]
+    B --> C
+    B --> D
+    subgraph MIR["国内镜像"]
+        M1["ghgo.de5.net"]
+        M2["gh-proxy.com"]
+        M3["其他 5 个镜像"]
     end
+    C --> M1
+    C --> M2
+    C --> M3
+    subgraph CLI["客户端"]
+        E["拉取 latest.json"] --> F{"比版本号"}
+        F -- "已最新" --> G["什么都不做"]
+        F -- "有新版本" --> H["下载 .part 续传"]
+        H --> I{"SHA256 校验"}
+        I -- "不一致" --> H
+        I -- "一致" --> J["原子替换并重启"]
+    end
+    M1 --> E
+    M2 --> E
+    M3 --> E
+    D --> E
 ```
 
 三个角色分清楚，后面所有细节都围绕它们：
