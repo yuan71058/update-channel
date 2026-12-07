@@ -246,7 +246,15 @@ Windows 上运行中的 exe 不能覆盖自己，必须交给独立进程。仓�
 self-update.bat "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" "app.exe" --silent
 ```
 
-调用方式（C# / Python / Node / PowerShell 四种）、四个必踩的坑（CRLF、`timeout` 在重定向下失效、嵌套引号、UAC）和自测脚本见 👉 **[examples/windows/README.md](examples/windows/README.md)**
+调用方式（C# / Python / Node / PowerShell 四种）、五个必踩的坑（CRLF、`timeout` 在重定向下失效、嵌套引号、UAC、自删）和自测脚本见 👉 **[examples/windows/README.md](examples/windows/README.md)**
+
+**不想看到黑框**：bat 是控制台程序，自己隐藏不了。同目录提供 [`updater/`](examples/windows/updater) —— 用 Go 编成 `-H windowsgui` 的 `updater.exe`，没有控制台子系统，运行中窗口句柄恒为 `0`，参数与 bat 一致，逻辑（等待、重试、回滚、自删）完全相同：
+
+```bat
+updater.exe "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" 12345 --silent
+```
+
+`go build -trimpath -ldflags "-H windowsgui -s -w" -o updater.exe .` 即可产出，约 2 MB，可直接随程序分发。
 
 ---
 
@@ -266,7 +274,7 @@ update-channel/
 ├─ examples/
 │  ├─ go/                      # Go 示例（可编译）
 │  ├─ node/update.mjs          # Node 示例（可运行）
-│  └─ windows/                 # 自更新 bat + 四语言调用示例（实机验证）
+│  └─ windows/                 # 自更新：无窗口 updater.exe + bat + VBS 隐藏启动 + 四语言调用示例（实机验证）
 ├─ docs/USAGE.md               # 完整使用说明（8 章，含排错表）
 └─ test/                       # 本地联调用样例清单与配置
 ```

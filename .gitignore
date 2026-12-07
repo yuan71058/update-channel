@@ -10,3 +10,6 @@ examples/go/updater
 examples/go/updater.exe
 *.part
 .bat-test*/
+examples/windows/updater/updater.exe
+.win-test*/
+.vbs-test*/

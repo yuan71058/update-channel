@@ -7,6 +7,80 @@ Windows 上正在运行的 `.exe` **不能被自己覆盖**（文件被进程锁
 
 ---
 
+## 0. 不想看到黑框？三种隐藏方式
+
+bat 是**控制台程序，它自己隐藏不了自己**——只要 `cmd.exe` 被创建，就一定有个 console，能不能看见取决于**谁去创建它**。所以按下面的优先级选：
+
+| 方式 | 会不会弹窗 | 依赖 | 适用 |
+|---|---|---|---|
+| **`updater.exe`（推荐）** | 完全不会：GUI 子系统，进程里根本没有 console | 只需编译一次，Go 单文件 | 正式分发 |
+| **`launch-hidden.vbs`** | 不会：`WScript.Shell.Run(..., 0, False)` | 系统自带 WSH | 没有编译环境、想双击测试 |
+| 代码里直接调 bat | 不会，但必须写对 `CreateNoWindow` | 无 | 已经有安装程序 |
+
+### 0.1 `updater.exe`：无控制台的同款更新器
+
+同一个流程用 Go 重写，`-H windowsgui` 编译后**没有控制台子系统**，运行中窗口句柄恒为 `0`，不会闪一下黑框，也不会被杀软当成脚本行为拦。
+
+```bash
+cd examples/windows/updater
+go build -trimpath -ldflags "-H windowsgui -s -w" -o updater.exe .
+```
+
+用法（第 3 个参数既可以是**主程序自己的 PID**，也可以是进程名，传 PID 更准）：
+
+```bat
+updater.exe "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" 12345 --silent
+updater.exe "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" app.exe --silent
+```
+
+退出码、日志（同样写 `%TEMP%\self-update.log`）、备份/重试/回滚逻辑与 bat 完全一致，可以直接替换。
+
+从代码里调就只有一行，**也不需要 shell**：
+
+```csharp
+Process.Start(new ProcessStartInfo
+{
+    FileName = Path.Combine(AppContext.BaseDirectory, "updater.exe"),
+    Arguments = $"\"{newFile}\" \"{targetExe}\" {Environment.ProcessId} --silent",
+    UseShellExecute = false,
+    CreateNoWindow = true,          // 关键：不创建控制台
+    WorkingDirectory = Path.GetTempPath()
+});
+Application.Current?.Shutdown();     // 必须退出
+```
+
+> 两个只有写这个 exe 才会踩到的坑，已经在源码里注释掉了：
+> ① 自删必须手拼 `SysProcAttr.CmdLine`——`exec.Command` 会自动用反斜杠转义引号，而 `cmd.exe` 不认反斜杠转义，命令会残缺、文件删不掉；
+> ② 改 `%TEMP%` 下的日志时不能用 `%q` 打印路径，会写出 `C:\\Users\\...` 这种双反斜杠。
+
+### 0.2 `launch-hidden.vbs`：零编译的隐藏启动器
+
+`launch-hidden.vbs` 放在 bat 同目录，用一个隐藏的 `cmd` 起 bat，参数与 bat 一致：
+
+```bat
+wscript.exe launch-hidden.vbs "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" "app.exe" --silent
+```
+
+限制：Windows 11 24H2 起 VBScript 变成可选组件，企业策略也可能直接禁掉。禁了就用 `updater.exe`。
+
+### 0.3 直接调 bat 时别用 `UseShellExecute = true`
+
+`UseShellExecute = true` + `WindowStyle.Hidden` 常见结果是**黑框闪一下**（窗口已创建再隐藏）。正确写法是关掉 shell 执行、在自己的参数里禁止创建窗口：
+
+```csharp
+var psi = new ProcessStartInfo
+{
+    FileName = "cmd.exe",
+    Arguments = $"/c \"\"{bat}\" \"{newFile}\" \"{targetExe}\" \"{procName}\"\"",
+    UseShellExecute = false,   // 必须
+    CreateNoWindow = true,     // 必须，等价于 CREATE_NO_WINDOW
+    WorkingDirectory = Path.GetTempPath()
+};
+Process.Start(psi);
+```
+
+---
+
 ## 1. 用法
 
 ```bat
@@ -76,8 +150,8 @@ static void LaunchUpdater(string newFile, string targetExe, string procName, str
     {
         FileName = "cmd.exe",
         Arguments = $"/c \"\"{bat}\" \"{newFile}\" \"{targetExe}\" \"{procName}\" {extraArgs}\"",
-        UseShellExecute = true,
-        WindowStyle = ProcessWindowStyle.Hidden,
+        UseShellExecute = false,   // 别用 true，否则黑框会闪一下
+        CreateNoWindow = true,     // 不创建控制台
         WorkingDirectory = Path.GetTempPath()
     };
     Process.Start(psi);
@@ -159,7 +233,7 @@ exit
 
 ---
 
-## 4. 四个必踩的坑（都已实测）
+## 4. 五个必踩的坑（都已实测）
 
 | 坑 | 现象 | 处理 |
 |---|---|---|
@@ -167,6 +241,7 @@ exit
 | **`timeout /t` 在重定向 stdin 下失效** | 报 `ERROR: Input redirection is not supported`，等待循环空转、倒计时秒变几十秒 | 本项目已改用 `ping 127.0.0.1 -n N >nul` 做延时，任何 stdio 环境都稳 |
 | **路径含空格 / 嵌套引号** | bat 秒退、无日志、退出码 1 | 调用方按上面示例写嵌套引号；bat 内部已用 `%~1` 去引号 |
 | **装在 `Program Files`** | `move` 全部失败 → 退出码 3 回滚 | 需要管理员权限：程序自身以管理员启动，或 bat 用 `powershell Start-Process -Verb RunAs` 提权（会弹 UAC） |
+| **隐藏运行时自删偶尔失败** | 用 VBS / 无窗口方式启动，`self-update.bat` 有时会留下来 | 不影响更新结果，下次覆盖重写即可；要求绝对干净就用 `updater.exe`（实测能删掉自己） |
 
 另外两点经验：
 
@@ -198,9 +273,13 @@ Get-Content "$env:TEMP\self-update.log"
 
 本仓库的实测结果（2026-12-07，Windows + PowerShell 7）：
 
-- 主程序运行中启动 bat，真实耗时 12.9 s，日志 `等待 10 秒`，退出码 **0**，stdout **0 字节**
-- 替换前 `C2E4D2ACEFB2` → 替换后 `774429D1E66A`，与新文件一致
-- 新文件已移走、`.bak` 已清理、bat 自身已删除
+| 入口 | 实测数据 |
+|---|---|
+| `self-update.bat` | 主程序运行中启动，真实耗时 12.9 s、日志 `等待 10 秒`、退出码 **0**、stdout **0 字节**、哈希 `C2E4D2ACEFB2` → `774429D1E66A` |
+| `updater.exe` | `PE Subsystem = 2`（GUI）、运行中 `MainWindowHandle = 0`、等 5 s 后替换、退出码 **0**、自删和备份清理都成功 |
+| `launch-hidden.vbs` | 等 4 s、替换成功、无可见窗口（残留 conhost 的 `MainWindowHandle` 也是 0） |
+
+三种入口替换后的哈希都与新文件一致，`.bak` 都已清掉。
 
 ---
 
