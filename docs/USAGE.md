@@ -118,8 +118,8 @@ update-channel/
 | `gh.07150721.xyz` | 仅 B 形 | 65 KB/s | ✅ | 慢 |
 | `gh.nxnow.top` | A / B | 37 KB/s | ✅ | 能用但慢 |
 | `ghproxy.net` | B 形 | 25 KB/s | ✅ | 兜底 |
-| `xiake.pro/github` | — | — | ❌ | 返回的是网页，不是代理 |
-| `github.akams.cn` | — | — | ❌ | 本机连接被拒 |
+
+> 另外测过 `xiake.pro/github` 和 `github.akams.cn`，一个只返回网页、一个连接被拒，都不可用，已从配置和文档里剔除。
 
 ### 2.3 想自己验一个新镜像？三条判据
 
