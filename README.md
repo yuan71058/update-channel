@@ -2,6 +2,13 @@
 
 用 GitHub Releases 当文件仓库，客户端经国内镜像下载更新包。免绑卡、免实名、不限下载流量。
 
+**文档导航**
+
+- 📘 [完整使用说明](docs/USAGE.md) —— GitHub 怎么设置、镜像怎么写、Go/Node/Python/PowerShell/C# 更新代码示例、排错表
+- ⚡ 只想跑起来：直接看下面的「三、发布端」和「四、客户端接入」
+- 🧩 可编译示例：[`examples/go`](examples/go)（已编译验证）、[`examples/node`](examples/node)（已运行验证）
+
+
 ## 一、镜像实测结论（2026-12-07，本机中国电信）
 
 两种写法都要会，因为不同站只认其中一种：

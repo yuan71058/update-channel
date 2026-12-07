@@ -1,8 +1,11 @@
 __pycache__/
 .tools/
 .smoke*/
-.smoke-out*/
+.dl-*/
 test/out*/
 test/build/
 dist/*.json
 !dist/.gitkeep
+examples/go/updater
+examples/go/updater.exe
+*.part
