@@ -1,4 +1,7 @@
 __pycache__/
+.tools/
+.smoke*/
+.smoke-out*/
 test/out*/
 test/build/
 dist/*.json

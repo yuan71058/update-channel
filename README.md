@@ -32,15 +32,19 @@ github-auto-update/
 
 ## 三、发布端（只做一次准备 + 每次发版一条命令）
 
-1. 建一个**公开**仓库，例如 `yuan71058/update-channel`，把 `config/update.json` 里的 `repo` 和 `manifestUrls` 里的仓库名改成它。
-2. 装 GitHub CLI 并登录一次：`winget install GitHub.cli` → `gh auth login`（或设环境变量 `GH_TOKEN`）。
-3. 发版：
+1. 仓库已就绪：`yuan71058/update-channel`（公开）。`config/update.json` 里的 `repo` 和 `manifestUrls` 已经指向它。
+2. 认证：脚本会自动从 git 凭据管理器取 token（本机已缓存，`repo` 权限够用）；也可以显式设 `GH_TOKEN`。
+3. 发版（**不需要安装 gh**）：
 
 ```powershell
-.\tools\release.ps1 -Version 1.2.3 -Files .\build\*.fpk, .\build\*.zip -Notes "修复播放卡顿"
+python tools\publish.py --version 1.2.3 --files "build\*.fpk","build\*.zip" --notes "修复播放卡顿" --push-manifest
 ```
 
-脚本会做的事：算每个包的 SHA256 → 建 tag `v1.2.3` → 上传资产 → 把 `latest.json` 也作为资产传上去 → 标记为 latest。
+- `--push-manifest`：把清单同步提交到仓库根目录，`raw.githubusercontent.com/.../main/latest.json` 这个固定地址立刻生效
+- `--prerelease`：标记为预发布，不会成为 `releases/latest`，适合灰度
+- `--delete`：发完立刻删掉这个 release，用来空跑验证链路
+
+如果你更习惯 GitHub CLI，`tools\release.ps1` 是等价实现（需要 `gh auth login`）。
 
 生成的清单长这样：
 
@@ -107,9 +111,8 @@ python client/updater.py update --config config/update.json --current 1.2.2 \
 - **单文件上限 2 GiB**，超过要 `7z -v1900m` 分卷，每卷单独列进 assets；总大小和下载流量 GitHub 不收费，也不限。
 - **别用仓库 raw 链接发安装包**：git 推 100 MB 以上直接拒，raw 高并发会被 GitHub 限流。清单和资产都走 Release。
 - **镜像会随时挂**：`ghproxy.net` 今天只有 25 KB/s，`hub.gitmirror.com`/`ghfast.top`/`gh.llkk.cc` 今天直接超时。所以把 `mirrors` 做成可远程下发的配置（比如清单里附一份），别写死在 exe 里。
-- **自更新替换自身**：Windows 上正在运行的 exe 不能被覆盖。正确做法是更新器只负责下载+校验，然后由一个独立的 `install.bat` 等进程退出后替换：
-
-```bat
+- **上传必须带 Content-Length**：`uploads.github.com` 对没有显式长度、靠 chunked 传的请求直接回 502（实测）。`publish.py` 用 `http.client` 分块发送并显式声明长度，别改回把文件对象丢给 urllib。
+- **自更新替换自身**：Windows 上正在运行的 exe 不能被覆盖。正确做法是更新器只负责下载+校验，然后由一个独立的 `install.bat` 等进程退出后替换：```bat
 @echo off
 :wait
 tasklist /fi "imagename eq fnos-play.exe" 2>nul | find /i "fnos-play.exe" >nul && (timeout /t 1 >nul & goto wait)
