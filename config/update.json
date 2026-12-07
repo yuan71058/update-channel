@@ -1,0 +1,21 @@
+{
+  "app": "fnos-play",
+  "_comment": "把 repo 改成你自己的公开仓库；mirrors 顺序就是客户端的回退顺序（按实测速度排）",
+  "repo": "yuan71058/update-channel",
+  "tagPrefix": "v",
+  "channel": "stable",
+  "preferMirror": true,
+  "mirrors": [
+    "https://ghgo.de5.net",
+    "https://gh-proxy.com",
+    "https://gh.07150721.xyz",
+    "https://ghproxy.net"
+  ],
+  "manifestUrls": [
+    "https://ghgo.de5.net/github.com/yuan71058/update-channel/releases/latest/download/latest.json",
+    "https://gh-proxy.com/github.com/yuan71058/update-channel/releases/latest/download/latest.json",
+    "https://github.com/yuan71058/update-channel/releases/latest/download/latest.json",
+    "https://ghgo.de5.net/raw.githubusercontent.com/yuan71058/update-channel/main/updates/latest.json"
+  ],
+  "assetPattern": "{app}-{version}-{platform}.{ext}"
+}

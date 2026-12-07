@@ -1,0 +1,18 @@
+{
+  "app": "fnos-play",
+  "version": "1.7.1",
+  "channel": "stable",
+  "tag": "v1.7.1",
+  "repo": "jqlang/jq",
+  "published_at": "2026-12-07T11:55:00Z",
+  "notes": "端到端联调：真实 GitHub 资产 + 三个国内镜像",
+  "assets": [
+    {
+      "name": "fnos-play-1.7.1-win-x64.exe",
+      "platform": "win-x64",
+      "size": 985088,
+      "sha256": "7451FBBF37FEFFB9BF262BD97C54F0DA558C63F0748E64152DD87B0A07B6D6AB",
+      "url": "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe"
+    }
+  ]
+}

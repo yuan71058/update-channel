@@ -1,0 +1,5 @@
+{
+ "app":"fnos-play","repo":"jqlang/jq","tagPrefix":"v","channel":"stable","preferMirror":true,
+ "mirrors":["https://gh.definitely-not-exist-12345.xyz","https://gh-proxy.com"],
+ "manifestUrls":["http://127.0.0.1:8765/manifest-live.json"]
+}

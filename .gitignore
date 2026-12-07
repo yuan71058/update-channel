@@ -1,0 +1,5 @@
+__pycache__/
+test/out*/
+test/build/
+dist/*.json
+!dist/.gitkeep

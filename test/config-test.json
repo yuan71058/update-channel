@@ -1,0 +1,15 @@
+{
+  "app": "fnos-play",
+  "repo": "jqlang/jq",
+  "tagPrefix": "v",
+  "channel": "stable",
+  "preferMirror": true,
+  "mirrors": [
+    "https://ghgo.de5.net",
+    "https://gh-proxy.com",
+    "https://gh.07150721.xyz"
+  ],
+  "manifestUrls": [
+    "http://127.0.0.1:8765/manifest-live.json"
+  ]
+}
