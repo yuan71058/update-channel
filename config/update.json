@@ -1,6 +1,6 @@
 {
   "app": "fnos-play",
-  "_comment": "repo 已绑定 yuan71058/update-channel；mirrors 顺序就是客户端回退顺序（实测速度排序）",
+  "_comment": "repo 绑定 yuan71058/update-channel；mirrors 顺序 = 客户端优先顺序，按 2026-12-07 实测速度排序",
   "repo": "yuan71058/update-channel",
   "tagPrefix": "v",
   "channel": "stable",
@@ -9,15 +9,20 @@
   "mirrors": [
     "https://ghgo.de5.net",
     "https://gh-proxy.com",
+    "https://www.gh-proxy.cn/github",
+    "https://fastgit.cc",
     "https://gh.07150721.xyz",
+    "https://gh.nxnow.top",
     "https://ghproxy.net"
   ],
   "manifestUrls": [
     "https://ghgo.de5.net/raw.githubusercontent.com/yuan71058/update-channel/main/latest.json",
     "https://gh-proxy.com/raw.githubusercontent.com/yuan71058/update-channel/main/latest.json",
-    "https://gh.07150721.xyz/raw.githubusercontent.com/yuan71058/update-channel/main/latest.json",
+    "https://www.gh-proxy.cn/github/raw.githubusercontent.com/yuan71058/update-channel/main/latest.json",
+    "https://gh.nxnow.top/raw.githubusercontent.com/yuan71058/update-channel/main/latest.json",
     "https://raw.githubusercontent.com/yuan71058/update-channel/main/latest.json",
     "https://ghgo.de5.net/github.com/yuan71058/update-channel/releases/latest/download/latest.json",
+    "https://fastgit.cc/https://github.com/yuan71058/update-channel/releases/latest/download/latest.json",
     "https://github.com/yuan71058/update-channel/releases/latest/download/latest.json"
   ],
   "assetPattern": "{app}-{version}-{platform}.{ext}"

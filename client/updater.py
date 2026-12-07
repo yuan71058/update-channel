@@ -35,10 +35,18 @@ def http_get(url, timeout=20, headers=None):
 
 
 def candidates(url, mirrors, prefer_mirror=False):
-    """原链接 + 各镜像的 <mirror>/<host>/<path> 形式（不带协议头，实测部分镜像只认这种）"""
-    out = []
+    """生成候选地址。镜像有两种流派，两种都试：
+       A 形：<mirror>/https://github.com/...   （fastgit.cc 只认这种）
+       B 形：<mirror>/github.com/...           （de5.net、07150721 只认这种）
+    """
     hostpath = re.sub(r"^https?://", "", url)
-    mirror_urls = [f"{m.rstrip('/')}/{hostpath}" for m in mirrors if m and m.strip()]
+    mirror_urls = []
+    for m in mirrors:
+        m = (m or "").strip().rstrip("/")
+        if not m:
+            continue
+        mirror_urls.append(f"{m}/{url}")        # A 形
+        mirror_urls.append(f"{m}/{hostpath}")   # B 形
     out = mirror_urls + [url] if prefer_mirror else [url] + mirror_urls
     seen, uniq = set(), []
     for u in out:

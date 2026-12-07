@@ -29,11 +29,22 @@ $mirrors = @($cfg.mirrors | Where-Object { $_ })
 $prefer = if ($null -eq $cfg.preferMirror) { $true } else { [bool]$cfg.preferMirror }
 
 function Get-Candidates([string]$url) {
+    # A 形 <mirror>/https://github.com/... 与 B 形 <mirror>/github.com/... 都试
     $list = New-Object System.Collections.Generic.List[string]
     $hostpath = $url -replace '^https?://', ''
-    if ($prefer) { foreach ($m in $mirrors) { $list.Add(($m.TrimEnd('/') + '/' + $hostpath)) } }
+    if ($prefer) {
+        foreach ($m in $mirrors) {
+            $list.Add(($m.TrimEnd('/') + '/' + $url))
+            $list.Add(($m.TrimEnd('/') + '/' + $hostpath))
+        }
+    }
     $list.Add($url)
-    if (-not $prefer) { foreach ($m in $mirrors) { $list.Add(($m.TrimEnd('/') + '/' + $hostpath)) } }
+    if (-not $prefer) {
+        foreach ($m in $mirrors) {
+            $list.Add(($m.TrimEnd('/') + '/' + $url))
+            $list.Add(($m.TrimEnd('/') + '/' + $hostpath))
+        }
+    }
     return $list | Select-Object -Unique
 }
 
