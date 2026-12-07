@@ -49,9 +49,12 @@ Process.Start(new ProcessStartInfo
 Application.Current?.Shutdown();     // 必须退出
 ```
 
-> 两个只有写这个 exe 才会踩到的坑，已经在源码里注释掉了：
-> ① 自删必须手拼 `SysProcAttr.CmdLine`——`exec.Command` 会自动用反斜杠转义引号，而 `cmd.exe` 不认反斜杠转义，命令会残缺、文件删不掉；
-> ② 改 `%TEMP%` 下的日志时不能用 `%q` 打印路径，会写出 `C:\\Users\\...` 这种双反斜杠。
+> 三个只有写这个 exe 才会踩到的坑，已经在源码里注释掉了：
+> ① **自删会弹出一个 ping 窗口**——`DETACHED_PROCESS` 是"没有控制台"，`cmd` 里的 `ping` 发现没 console 就会**自己新建一个**，桌面上直接冒黑框（实测抓到 `PING hwnd=1115764`）。只能用 `CREATE_NO_WINDOW`，两者不能同时给；
+> ② 自删必须手拼 `SysProcAttr.CmdLine`——`exec.Command` 会自动用反斜杠转义引号，而 `cmd.exe` 不认反斜杠转义，命令会残缺、文件删不掉；
+> ③ 改 `%TEMP%` 下的日志时不能用 `%q` 打印路径，会写出 `C:\\Users\\...` 这种双反斜杠。
+>
+> 另外启动新版本时会先读目标的 PE 头：GUI 程序用 `DETACHED_PROCESS`，控制台程序改用 `CREATE_NEW_CONSOLE`，避免控制台程序被启动后没有 console。
 
 ### 0.2 `launch-hidden.vbs`：零编译的隐藏启动器
 
@@ -242,6 +245,7 @@ exit
 | **路径含空格 / 嵌套引号** | bat 秒退、无日志、退出码 1 | 调用方按上面示例写嵌套引号；bat 内部已用 `%~1` 去引号 |
 | **装在 `Program Files`** | `move` 全部失败 → 退出码 3 回滚 | 需要管理员权限：程序自身以管理员启动，或 bat 用 `powershell Start-Process -Verb RunAs` 提权（会弹 UAC） |
 | **隐藏运行时自删偶尔失败** | 用 VBS / 无窗口方式启动，`self-update.bat` 有时会留下来 | 不影响更新结果，下次覆盖重写即可；要求绝对干净就用 `updater.exe`（实测能删掉自己） |
+| **自删弹出 ping 黑框** | 桌面上闪一个 `ping` 窗口 | 自删子进程只能用 `CREATE_NO_WINDOW`，加了 `DETACHED_PROCESS` 就会弹；bat 里的 `start /b` 没问题（它继承隐藏 console） |
 
 另外两点经验：
 

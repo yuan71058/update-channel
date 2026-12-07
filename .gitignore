@@ -13,3 +13,6 @@ examples/go/updater.exe
 examples/windows/updater/updater.exe
 .win-test*/
 .vbs-test*/
+.win-repro/
+.win-fix*/
+.vbs-wincheck*/

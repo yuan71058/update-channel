@@ -1,16 +1,19 @@
 // updater.exe —— 无窗口自更新器（Windows，GUI 子系统，运行时不弹任何黑框）
 //
 // 构建：
-//   go build -trimpath -ldflags "-H windowsgui -s -w" -o updater.exe updater.go
+//
+//	go build -trimpath -ldflags "-H windowsgui -s -w" -o updater.exe updater.go
 //
 // 用法：
-//   updater.exe "<新文件>" "<目标文件>" "<主程序PID或进程名>" [启动参数...]
+//
+//	updater.exe "<新文件>" "<目标文件>" "<主程序PID或进程名>" [启动参数...]
 //
 // 退出码：0 成功 / 2 参数或文件问题 / 3 替换失败已回滚
 // 日志：%TEMP%\self-update.log（与 self-update.bat 共用同一份日志）
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -30,6 +33,7 @@ const (
 	processTerminate  = 0x00000001
 	waitTimeoutFlag   = 0x00000102
 	createNoWindow    = 0x08000000
+	createNewConsole  = 0x00000010
 	detachedProcess   = 0x00000008
 
 	waitSeconds = 60
@@ -38,14 +42,14 @@ const (
 )
 
 var (
-	kernel32            = syscall.NewLazyDLL("kernel32.dll")
-	procCreateSnapshot  = kernel32.NewProc("CreateToolhelp32Snapshot")
-	procProcess32FirstW = kernel32.NewProc("Process32FirstW")
-	procProcess32NextW  = kernel32.NewProc("Process32NextW")
-	procOpenProcess     = kernel32.NewProc("OpenProcess")
+	kernel32             = syscall.NewLazyDLL("kernel32.dll")
+	procCreateSnapshot   = kernel32.NewProc("CreateToolhelp32Snapshot")
+	procProcess32FirstW  = kernel32.NewProc("Process32FirstW")
+	procProcess32NextW   = kernel32.NewProc("Process32NextW")
+	procOpenProcess      = kernel32.NewProc("OpenProcess")
 	procWaitForSingle    = kernel32.NewProc("WaitForSingleObject")
 	procTerminateProcess = kernel32.NewProc("TerminateProcess")
-	procCloseHandle     = kernel32.NewProc("CloseHandle")
+	procCloseHandle      = kernel32.NewProc("CloseHandle")
 )
 
 type processEntry32 struct {
@@ -219,22 +223,50 @@ func main() {
 	os.Remove(backup)
 	logf("==== 完成 ====")
 
-	// 延迟删除自己：交给隐藏的 cmd，2 秒后删。
-	// 注意必须自己拼 CmdLine：exec.Command 会用反斜杠转义引号，cmd 不认，命令会残缺
+	// 延迟删除自己：交给「隐藏控制台」的 cmd，2 秒后删。
+	// 注意 1：必须自己拼 CmdLine，exec.Command 会用反斜杠转义引号，cmd 不认，命令会残缺
+	// 注意 2：只能用 CREATE_NO_WINDOW，绝不能加 DETACHED_PROCESS ——
+	//         DETACHED_PROCESS 是「没有控制台」，ping 会自己新开一个控制台窗口弹出来
 	self, _ := os.Executable()
 	c := exec.Command("cmd.exe")
 	c.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: createNoWindow | detachedProcess,
+		CreationFlags: createNoWindow,
 		CmdLine:       `cmd.exe /c ping 127.0.0.1 -n 3 >nul & del /f /q "` + self + `"`,
 	}
 	_ = c.Start()
 	os.Exit(0)
 }
 
+// startApp 启动新版本。
+// GUI 程序用 DETACHED_PROCESS（不挂控制台）；控制台程序改用 CREATE_NEW_CONSOLE，
+// 否则它会没有 console，轻则少一行输出、重则自己再弹一个窗口。
 func startApp(target string, extra []string) error {
 	c := exec.Command(target, extra...)
 	c.Dir = filepath.Dir(target)
-	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess}
+	flags := uint32(detachedProcess)
+	if isConsoleExe(target) {
+		flags = createNewConsole
+	}
+	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags}
 	return c.Start()
+}
+
+// isConsoleExe 读 PE 头判断子系统：2=GUI，3=控制台
+func isConsoleExe(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var dos [0x40]byte
+	if _, err := io.ReadFull(f, dos[:]); err != nil || dos[0] != 'M' || dos[1] != 'Z' {
+		return false
+	}
+	peOff := int64(binary.LittleEndian.Uint32(dos[0x3c:0x40]))
+	var sub [2]byte
+	if _, err := f.ReadAt(sub[:], peOff+0x5C); err != nil {
+		return false
+	}
+	return binary.LittleEndian.Uint16(sub[:]) == 3
 }
