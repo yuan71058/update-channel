@@ -1,10 +1,46 @@
 {
-  "app": "fnos-play",
-  "version": "0.0.1",
+  "app": "fastgithub",
+  "version": "2.7",
   "channel": "stable",
-  "tag": "",
+  "tag": "v2.7",
   "repo": "yuan71058/update-channel",
-  "published_at": "2026-12-07T12:10:00Z",
-  "notes": "通用模板占位版本，仅用于验证固定地址检查；Notepad5 使用自己仓库的 latest.json，请勿混淆",
-  "assets": []
+  "published_at": "2026-12-22T12:49:58Z",
+  "notes": "FastGithub v2.7：自动升级、探测校验与源码 zip 404 修复版",
+  "assets": [
+    {
+      "name": "fastgithub_win-x64.zip",
+      "platform": "win-x64",
+      "size": 18240956,
+      "sha256": "8FE3C21B25828D488332682070FF457F0EF3CCD9D5FE52355C6C607146B44EE3",
+      "url": "https://github.com/yuan71058/update-channel/releases/download/v2.7/fastgithub_win-x64.zip"
+    },
+    {
+      "name": "fastgithub_linux-x64.zip",
+      "platform": "linux-x64",
+      "size": 17567201,
+      "sha256": "50F5A5543CDA245872AC0C8200EAADA6B0B7507EE7D7195EF4541622AA480BC6",
+      "url": "https://github.com/yuan71058/update-channel/releases/download/v2.7/fastgithub_linux-x64.zip"
+    },
+    {
+      "name": "fastgithub_linux-arm64.zip",
+      "platform": "linux-arm64",
+      "size": 16805225,
+      "sha256": "117DFB82B01E92898E0F11DE33D947CAE37371B8F87EE801F5DD73C0C43B078A",
+      "url": "https://github.com/yuan71058/update-channel/releases/download/v2.7/fastgithub_linux-arm64.zip"
+    },
+    {
+      "name": "fastgithub_osx-x64.zip",
+      "platform": "any",
+      "size": 17586718,
+      "sha256": "014332D9BBAD9FBBAA30EA03179B88E8E50A455EFCE7A90EA4762E1E9FE4B955",
+      "url": "https://github.com/yuan71058/update-channel/releases/download/v2.7/fastgithub_osx-x64.zip"
+    },
+    {
+      "name": "fastgithub_osx-arm64.zip",
+      "platform": "any",
+      "size": 16921760,
+      "sha256": "C51A802DCE0DBABF1DEFE03E1EA1D94113B4ADCBDE4815956C50D8D5F7C4BBA3",
+      "url": "https://github.com/yuan71058/update-channel/releases/download/v2.7/fastgithub_osx-arm64.zip"
+    }
+  ]
 }
