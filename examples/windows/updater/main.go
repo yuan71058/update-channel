@@ -8,7 +8,12 @@
 //
 //	updater.exe "<新文件>" "<目标文件>" "<主程序PID或进程名>" [启动参数...]
 //
-// 退出码：0 成功 / 2 参数或文件问题 / 3 替换失败已回滚
+// 退出码：
+//
+//	0 成功 / 2 参数或文件问题 / 3 替换失败已回滚
+//	4 新版本启动失败（已尝试回滚并启动旧版本，备份 .bak 保留）
+//
+// 说明：按进程名等待时，会用完整映像路径与 <目标文件> 比对，避免机器上有同名程序时误杀。
 // 日志：%TEMP%\self-update.log（与 self-update.bat 共用同一份日志）
 package main
 
@@ -31,6 +36,7 @@ const (
 	invalidHandle     = ^uintptr(0)
 	synchronize       = 0x00100000
 	processTerminate  = 0x00000001
+	processQueryLimitedInformation = 0x1000
 	waitTimeoutFlag   = 0x00000102
 	createNoWindow    = 0x08000000
 	createNewConsole  = 0x00000010
@@ -42,14 +48,15 @@ const (
 )
 
 var (
-	kernel32             = syscall.NewLazyDLL("kernel32.dll")
-	procCreateSnapshot   = kernel32.NewProc("CreateToolhelp32Snapshot")
-	procProcess32FirstW  = kernel32.NewProc("Process32FirstW")
-	procProcess32NextW   = kernel32.NewProc("Process32NextW")
-	procOpenProcess      = kernel32.NewProc("OpenProcess")
-	procWaitForSingle    = kernel32.NewProc("WaitForSingleObject")
-	procTerminateProcess = kernel32.NewProc("TerminateProcess")
-	procCloseHandle      = kernel32.NewProc("CloseHandle")
+	kernel32                       = syscall.NewLazyDLL("kernel32.dll")
+	procCreateSnapshot             = kernel32.NewProc("CreateToolhelp32Snapshot")
+	procProcess32FirstW            = kernel32.NewProc("Process32FirstW")
+	procProcess32NextW             = kernel32.NewProc("Process32NextW")
+	procOpenProcess                = kernel32.NewProc("OpenProcess")
+	procWaitForSingle              = kernel32.NewProc("WaitForSingleObject")
+	procTerminateProcess           = kernel32.NewProc("TerminateProcess")
+	procCloseHandle                = kernel32.NewProc("CloseHandle")
+	procQueryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
 )
 
 type processEntry32 struct {
@@ -75,7 +82,34 @@ func logf(format string, a ...any) {
 	logFile.Sync()
 }
 
-func pidByName(name string) uint32 {
+func samePath(a, b string) bool {
+	aa, err1 := filepath.Abs(a)
+	bb, err2 := filepath.Abs(b)
+	if err1 != nil || err2 != nil {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return strings.EqualFold(filepath.Clean(aa), filepath.Clean(bb))
+}
+
+// processImagePath 取进程完整 exe 路径；没有权限或进程已退出时返回空串。
+func processImagePath(pid uint32) string {
+	h, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
+	if h == 0 {
+		return ""
+	}
+	defer procCloseHandle.Call(h)
+	buf := make([]uint16, 32768)
+	size := uint32(len(buf))
+	r, _, _ := procQueryFullProcessImageNameW.Call(h, 0,
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+	if r == 0 || size == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:size])
+}
+
+// pidByName 按进程名 + 完整路径查找主程序，路径不一致的同名进程不会被当成目标。
+func pidByName(name, target string) uint32 {
 	snap, _, _ := procCreateSnapshot.Call(th32csSnapProcess, 0)
 	if snap == invalidHandle || snap == 0 {
 		return 0
@@ -88,7 +122,18 @@ func pidByName(name string) uint32 {
 	for ok != 0 {
 		exe := syscall.UTF16ToString(pe.ExeFile[:])
 		if strings.EqualFold(exe, name) && pe.ProcessID != uint32(os.Getpid()) {
-			return pe.ProcessID
+			if target == "" {
+				return pe.ProcessID
+			}
+			full := processImagePath(pe.ProcessID)
+			if full != "" && samePath(full, target) {
+				return pe.ProcessID
+			}
+			if full == "" {
+				logf("[警告] 无法读取 PID %d 的完整路径，跳过同名进程 %s", pe.ProcessID, exe)
+			} else if !samePath(full, target) {
+				logf("[提示] 跳过同名但路径不同的进程 PID %d: %s", pe.ProcessID, full)
+			}
 		}
 		ok, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&pe)))
 	}
@@ -131,6 +176,22 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
+// scheduleSelfDelete 延迟 2 秒后由隐藏 cmd 删除 updater 自己。
+// 只能用 CREATE_NO_WINDOW；DETACHED_PROCESS 会让 cmd 里的 ping 弹窗。
+func scheduleSelfDelete() {
+	self, err := os.Executable()
+	if err != nil || self == "" {
+		return
+	}
+	c := exec.Command("cmd.exe")
+	c.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: createNoWindow,
+		CmdLine:       `cmd.exe /c ping 127.0.0.1 -n 3 >nul & del /f /q "` + self + `"`,
+	}
+	_ = c.Start()
+}
+
 func main() {
 	args := os.Args[1:]
 	if len(args) < 3 {
@@ -163,7 +224,7 @@ func main() {
 		running := false
 		if pid > 0 {
 			running = alivePID(uint32(pid))
-		} else if p := pidByName(who); p != 0 {
+		} else if p := pidByName(who, target); p != 0 {
 			pid = uint64(p) // 抓到 PID 后固定跟踪，避免哈希变化
 			running = true
 		}
@@ -171,7 +232,7 @@ func main() {
 			break
 		}
 		if time.Now().After(deadline) {
-			logf("[警告] 等待 %d 秒仍未退出，强制结束", waitSeconds)
+			logf("[警告] 等待 %d 秒仍未退出，强制结束含 PID %d", waitSeconds, pid)
 			killPID(uint32(pid))
 			time.Sleep(2 * time.Second)
 			break
@@ -211,6 +272,7 @@ func main() {
 				startApp(target, nil)
 			}
 		}
+		scheduleSelfDelete()
 		os.Exit(3)
 	}
 	logf("[3/4] 替换成功")
@@ -218,23 +280,26 @@ func main() {
 	// ---------- 4. 启动新版本 ----------
 	logf("[4/4] 启动: \"%s\" %s", target, strings.Join(extra, " "))
 	if err := startApp(target, extra); err != nil {
-		logf("[警告] 启动失败: %v", err)
+		logf("[错误] 启动新版本失败: %v", err)
+		if _, statErr := os.Stat(backup); statErr == nil {
+			logf("[回滚] 正在恢复备份并尝试启动旧版本")
+			if rerr := copyFile(backup, target); rerr != nil {
+				logf("[错误] 恢复备份失败: %v（备份保留在 %s）", rerr, backup)
+			} else if rerr := startApp(target, extra); rerr != nil {
+				logf("[错误] 回滚后启动旧版本仍失败: %v（备份保留在 %s）", rerr, backup)
+			} else {
+				logf("[回滚] 已恢复并启动旧版本（备份保留在 %s）", backup)
+			}
+		} else {
+			logf("[警告] 没有可用备份 %s，跳过回滚", backup)
+		}
+		logf("==== 失败：新版本启动失败，备份保留在 \"%s\" ====", backup)
+		scheduleSelfDelete()
+		os.Exit(4)
 	}
 	os.Remove(backup)
 	logf("==== 完成 ====")
-
-	// 延迟删除自己：交给「隐藏控制台」的 cmd，2 秒后删。
-	// 注意 1：必须自己拼 CmdLine，exec.Command 会用反斜杠转义引号，cmd 不认，命令会残缺
-	// 注意 2：只能用 CREATE_NO_WINDOW，绝不能加 DETACHED_PROCESS ——
-	//         DETACHED_PROCESS 是「没有控制台」，ping 会自己新开一个控制台窗口弹出来
-	self, _ := os.Executable()
-	c := exec.Command("cmd.exe")
-	c.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: createNoWindow,
-		CmdLine:       `cmd.exe /c ping 127.0.0.1 -n 3 >nul & del /f /q "` + self + `"`,
-	}
-	_ = c.Start()
+	scheduleSelfDelete()
 	os.Exit(0)
 }
 

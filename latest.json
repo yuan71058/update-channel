@@ -5,6 +5,6 @@
   "tag": "",
   "repo": "yuan71058/update-channel",
   "published_at": "2026-12-07T12:10:00Z",
-  "notes": "占位版本，用于验证固定地址的版本检查；首次正式发版后会被自动覆盖",
+  "notes": "通用模板占位版本，仅用于验证固定地址检查；Notepad5 使用自己仓库的 latest.json，请勿混淆",
   "assets": []
 }

@@ -26,14 +26,19 @@ cd examples/windows/updater
 go build -trimpath -ldflags "-H windowsgui -s -w" -o updater.exe .
 ```
 
-用法（第 3 个参数既可以是**主程序自己的 PID**，也可以是进程名，传 PID 更准）：
+用法（第 3 个参数既可以是**主程序自己的 PID**，也可以是进程名，传 PID 最准）：
 
 ```bat
 updater.exe "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" 12345 --silent
 updater.exe "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" app.exe --silent
 ```
 
-退出码、日志（同样写 `%TEMP%\self-update.log`）、备份/重试/回滚逻辑与 bat 完全一致，可以直接替换。
+退出码、日志（同样写 `%TEMP%\self-update.log`）、备份/重试/回滚逻辑与 bat 一致，可以直接替换，并额外加固了两点：
+
+- **按进程名等待时校验完整路径**：通过 `QueryFullProcessImageNameW` 取进程映像路径，与 `<目标文件>` 比对（忽略大小写、规范化为绝对路径）；同名但路径不同的进程会跳过，不会结束错进程；读不到路径的同名进程也跳过。
+- **启动新版本失败不假成功**：`fork/exec` 失败时尝试用 `.bak` 回滚并重新启动旧版本，**保留 `.bak` 不删除**，以退出码 `4` 退出（旧逻辑只记日志、删备份并返回 0）。
+
+退出码：`0` 成功 / `2` 参数或文件问题 / `3` 替换失败已回滚 / `4` 新版本启动失败（已尝试回滚，保留 `.bak`）。
 
 从代码里调就只有一行，**也不需要 shell**：
 
@@ -87,20 +92,23 @@ Process.Start(psi);
 ## 1. 用法
 
 ```bat
-self-update.bat "<新文件绝对路径>" "<目标文件绝对路径>" "<进程名.exe>" [启动参数...]
+self-update.bat "<新文件绝对路径>" "<目标文件绝对路径>" "<进程名.exe 或 PID>" [启动参数...]
 ```
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | 1 | 是 | 下载并校验通过的新文件，建议放 `%TEMP%` |
 | 2 | 否 | 要替换的目标。省略则默认脚本同目录的 `app.exe` |
-| 3 | 否 | 等待的进程名。省略则按目标文件名推断 |
+| 3 | 否 | 等待的进程名或 PID（纯数字按 PID 处理，更安全，不会误伤同名进程）。省略则按目标文件名推断 |
 | 4+ | 否 | 新版本启动参数，原样透传给 `start`（如 `--silent`） |
+
+> 按进程名匹配时 bat 只能靠 `tasklist` 的映像名，机器上有同名程序时可能等错/杀错；需要按完整路径校验或直接传 PID，优先用 `updater.exe`。
 
 示例：
 
 ```bat
 self-update.bat "%TEMP%\app-1.2.3.exe" "C:\Users\me\AppData\Local\app\app.exe" "app.exe" --silent
+self-update.bat "%TEMP%\app-1.2.3.exe" "C:\Users\me\AppData\Local\app\app.exe" 12345 --silent
 ```
 
 **退出码**
@@ -111,6 +119,7 @@ self-update.bat "%TEMP%\app-1.2.3.exe" "C:\Users\me\AppData\Local\app\app.exe" "
 | 1 | bat 自身异常（几乎都是换行符不是 CRLF，见第 4 节） |
 | 2 | 参数错误 / 新文件不存在 |
 | 3 | 替换连续失败，已回滚到备份 |
+| 4 | 启动新版本失败，已回滚并保留备份（`app.exe.bak` 不删除） |
 
 **日志**：`%TEMP%\self-update.log`，追加写，四步齐全说明流程跑通：
 
@@ -128,10 +137,10 @@ self-update.bat "%TEMP%\app-1.2.3.exe" "C:\Users\me\AppData\Local\app\app.exe" "
 
 **内部流程**
 
-1. 轮询 `tasklist` 等主程序退出，最多 **60 秒**；超时则 `taskkill /f` 强杀（防止客户端卡死永远不更新）
+1. 轮询 `tasklist` 等主程序退出（传 PID 时用 `PID eq`，否则用 `imagename eq`），最多 **60 秒**；超时则 `taskkill /f` 强杀（防止客户端卡死永远不更新）
 2. `copy` 备份成 `app.exe.bak`
 3. `move /y` 替换，失败重试 **5 次 × 2 秒**（杀软/搜索索引会短暂占用文件）
-4. `start` 启动新版，删备份
+4. `start` 启动新版；启动失败则用备份回滚并保留 `.bak`，退出码 4；成功则删备份
 5. 起一个延迟 2 秒的独立进程删掉自己，主流程正常 `exit 0`
 
 ---
@@ -289,4 +298,4 @@ Get-Content "$env:TEMP\self-update.log"
 
 ## 6. 想换成 exe 版更新器？
 
-bat 的局限是没有 UI、容易被杀软误报。要更稳可以写一个 `updater.exe`（Rust / Go / C# 单文件），逻辑完全一样：等父进程退出 → 替换 → 启动 → 自删。参数和这个 bat 保持同名即可平滑替换。
+已经提供了：见上面的 `updater.exe`（Go 编译的 `-H windowsgui` 单文件，参数、退出码和日志与 bat 兼容）。它额外支持按完整路径校验目标进程、启动失败回滚并保留备份且返回非零退出码，正式分发建议优先使用它；bat 适合作为零编译的备用入口或对照实现。

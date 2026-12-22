@@ -81,16 +81,22 @@ GitHub → 右上头像 → Settings → Developer settings → Personal access 
 
 ```
 update-channel/
-├─ latest.json              # 固定地址指向它
-├─ config/update.json       # 仓库名、镜像列表、清单地址
+├─ latest.json              # 占位模板清单（固定地址指向它）
+├─ config/update.json       # 仓库名、镜像列表、规范化清单地址
 ├─ tools/publish.py         # 发布器（免 gh）
 ├─ tools/release.ps1        # 发布器（用 gh）
+├─ tools/gen-signing-key.py # 生成 Ed25519 清单签名密钥
 ├─ client/updater.py        # 参考客户端（Python）
 ├─ client/update.ps1        # 参考客户端（PowerShell）
+├─ client/signing.py        # 清单签名/验签封装
+├─ client/ed25519.py        # 零依赖 Ed25519（RFC 8032）
 ├─ examples/go/             # 可编译的 Go 示例
 ├─ examples/node/           # 可运行的 Node 示例
-└─ docs/USAGE.md            # 本文
+├─ docs/USAGE.md            # 本文
+└─ test/                    # 样例清单/配置 + 自动化测试 + manifest.schema.json
 ```
+
+> **模板说明**：本仓库是通用模板，Notepad5 已使用自己仓库的 `latest.json`；根目录 `latest.json` 只是 `fnos-play 0.0.1` 占位示例，不用于 Notepad5 生产更新。
 
 ---
 
@@ -106,6 +112,11 @@ update-channel/
 | **B 形** | `<镜像>/github.com/owner/repo/...`（去掉协议头） | `https://ghgo.de5.net/github.com/a/b/releases/download/v1/x.zip` |
 
 不同站认不同形式，**两种都试**最省心。raw 文件同理，把 `github.com` 换成 `raw.githubusercontent.com` 即可。
+
+**两条铁律：**
+
+1. **配置里的 `manifestUrls` / `assets[].url` 只写 GitHub 原始地址**，镜像由客户端统一套一次。不要把 `https://ghgo.de5.net/raw.githubusercontent.com/...` 这类镜像地址写进清单地址，否则 `preferMirror=true` 时会先拼出一批「镜像套镜像」的无效 URL（如 `ghgo/https://ghgo...`），真正的地址排到最后，检查更新白等很多次失败请求。
+2. **只有 GitHub 域名才套镜像**（`github.com`、`raw.githubusercontent.com`、`objects.githubusercontent.com`、`codeload.github.com`）。Gitee raw、自建对象存储、已经带镜像前缀的地址都原样请求，不会被套 7 个镜像。Gitee raw 可以作为可配置的备用清单源直接加到 `manifestUrls` 末尾（例如 `https://gitee.com/<owner>/<repo>/raw/main/latest.json`），适合国内访问。
 
 ### 2.2 现在能用的镜像（实测）
 
@@ -154,11 +165,13 @@ for base in ["https://gh.nxnow.top", "https://fastgit.cc"]:
 
 单个镜像不可靠，正确姿势：
 
-1. 按配置顺序遍历镜像，每个镜像**A 形、B 形都试**
-2. 每个镜像失败重试 1 次，然后换下一个
-3. 全部镜像失败，最后试 GitHub 直连
-4. 每个候选都从 `.part` 续传，不重新下已经下过的字节
-5. 超时别设太长（15–30 秒），否则一个坏镜像能耗掉半分钟
+1. 先判断地址：只有 GitHub 域名才套镜像（A 形、B 形都试）；非 GitHub 地址原样请求
+2. 按配置顺序遍历镜像，每个镜像**A 形、B 形都试**
+3. 每个镜像失败重试 1 次，然后换下一个
+4. 全部镜像失败，最后试 GitHub 直连
+5. 每个候选都从 `.part` 续传，不重新下已经下过的字节
+6. 超时别设太长（15–30 秒），否则一个坏镜像能耗掉半分钟
+7. `check` 和 `update` 必须共用同一套清单获取逻辑（包括 `cacheBust` 和可选验签），避免检查时拿到新清单、下载时拿到 CDN 缓存旧清单
 
 ```
 候选顺序 = [镜像1/A, 镜像1/B, 镜像2/A, 镜像2/B, ..., GitHub直连]
@@ -197,11 +210,16 @@ for base in ["https://gh.nxnow.top", "https://fastgit.cc"]:
 |---|---|---|
 | `version` | ✅ | 客户端唯一用来判断要不要更新的字段 |
 | `assets[].url` | ✅ | **填 GitHub 原始地址**，镜像前缀由客户端拼，这样换镜像不用重新发版 |
-| `assets[].sha256` | ✅ | 大写十六进制；不带这一项等于放弃完整性校验，别省 |
-| `assets[].size` | ✅ | 用于判断续传是否完成、进度条总量 |
-| `assets[].platform` | 建议 | 多平台时按它筛，命名里带 `win-x64` / `linux-arm64` 也行 |
+| `assets[].sha256` | ✅ | **强制**：必须为 64 位十六进制（大小写均可，客户端统一转大写比较）；缺失或格式非法直接报错，不会跳过校验 |
+| `assets[].size` | ✅ | 正整数；若填写，下载完成后客户端会核对实际字节数，不符则删除分片判失败 |
+| `assets[].platform` | 建议 | 多平台时按它筛（标准化后精确匹配，如 `windows-amd64` ≈ `win-x64`；再按文件名匹配；`any` 作为最后兜底）；找不到会报错而不是取第一个 |
+| `assets[].variant` | 可选 | 同一平台多形态（如 `single` / `zh-dir` / `en-dir`），客户端用 `--variant` / `-Variant` 精确筛选；多候选并列未指定时明确报错 |
+| `allowDowngrade` | 可选 | 布尔值；为 `true` 时允许客户端从更高版本回退到清单版本（`remote != local` 即更新），用于紧急回滚 |
+| `signature` | 可选 | Ed25519 清单签名的 Base64；客户端配置 `publicKey` 后强制验签（见第 10 节） |
 | `channel` | 建议 | `stable` / `beta`，客户端可以只订阅 stable |
 | `notes` | 建议 | 更新提示里直接展示 |
+
+> 完整的机器可校验规范见 [`test/manifest.schema.json`](../test/manifest.schema.json)，可用 `python test/validate_manifest.py <latest.json>` 校验。
 
 **版本号规则**：`1.2.3`，按段做数字比较，所以 `1.10.0 > 1.9.0` 成立。别用 `v1.2.3-beta` 这种在本项目里也能比（后缀段按 0 处理），但不要出现 `1.2.3.4.5` 五段以上。
 
@@ -224,18 +242,29 @@ python tools\publish.py --version 1.2.3 --files "build\*.zip","build\*.fpk" --no
 | 参数 | 作用 |
 |---|---|
 | `--version 1.2.3` | 必填，版本号 |
-| `--files "build\*.zip"` | 必填，支持通配符，可传多个 |
+| `--files "build\*.zip"` | 必填，支持通配符，可传多个；会检查重复文件名和 2 GiB 上限，`latest.json` 不能当普通资产 |
 | `--notes "..."` | 更新说明，会显示在客户端 |
+| `--notes-file notes.md` | 从 UTF-8 文件读取更新说明（与 `--notes` 互斥） |
 | `--tag v1.2.3` | 默认 `v` + 版本号 |
 | `--prerelease` | 预发布，**不会**成为 `releases/latest`，适合灰度 |
-| `--push-manifest` | 同步根目录 `latest.json`（推荐每次都加） |
+| `--push-manifest` | 同步根目录 `latest.json`（推荐每次都加）；**commit/push 失败会让命令非零退出**，不再打印假成功 |
+| `--allow-downgrade` | 清单写入 `allowDowngrade: true`，允许客户端回退到本版本 |
+| `--sign-key signing.key` | 用 Ed25519 私钥给清单签名 |
 | `--delete` | 发完立即删除该 release，用于空跑验证 |
 | `--repo owner/name` | 覆盖配置里的仓库 |
+
+**错误处理与幂等**
+
+- 建 Release 返回 422（已存在）时复用该 Release，并同步本次的说明/预发布状态。
+- 上传资产前先分页列出 Release 已有资产：**同名且大小、digest 都一致就复用（跳过上传）；同名但内容不同则先删除旧资产再上传**，重复执行同一版本不会因同名资产失败。
+- 任何上传失败、清单推送失败都会以非零状态退出。
 
 ### 4.3 灰度与回滚
 
 - **灰度**：`--prerelease` 发出去，只让特定设备把清单地址切到该 tag 的 `latest.json` 验证，确认没问题再发正式版。
-- **回滚**：不用删包。把根目录 `latest.json` 的 `version` 和 `assets` 改回旧版本，commit 一次即可（老包还在老 release 里）。客户端下次检查就会“降级”，前提是你的客户端允许 remote < local 时提示——建议只在手动触发时允许降级，自动更新只升不降。
+- **回滚**：客户端默认只在 `remote > local` 时更新，**只把 `latest.json` 的 `version` 和 `assets` 改回旧版本并不会让已经升级的客户端降级**（只会影响还没升级的客户端）。正确方案二选一：
+  1. **推荐：发一个版本号更高、内容回退的修复版**（例如 1.2.3 有问题就发 1.2.4，包内容用 1.2.2 或带修复的构建），所有客户端都会正常“升级”到它。
+  2. **清单显式允许降级**：清单写入 `"allowDowngrade": true`（`publish.py --allow-downgrade` 会自动加上）。客户端仅在该标记为 `true` 且 `remote != local` 时按清单版本下载；适合紧急回退，稳定后请发一个正常的新版本并去掉该标记。单机应急也可手动 `updater.py update --force`。
 
 ### 4.4 大文件（> 2 GiB）
 
@@ -254,12 +283,12 @@ python tools\publish.py --version 1.2.3 --files "build\app-1.2.3.zip.*" --push-m
 
 ### 5.1 七步流程（所有语言一致）
 
-1. **取清单**：按地址列表顺序请求，加 `?t=时间戳` 绕过 raw 的 5 分钟 CDN 缓存
-2. **比版本**：`remote > local` 才更新
-3. **选资产**：按 `platform` 或文件名匹配
-4. **选地址**：镜像 A/B 形 + 直连，逐个试
+1. **取清单**：按地址列表顺序请求；只对 GitHub 域名套镜像，非 GitHub 地址原样请求；raw 地址加 `?t=时间戳` 绕过 raw 的 5 分钟 CDN 缓存；配置了 `publicKey` 则验签
+2. **比版本**：`remote > local` 才更新；清单 `allowDowngrade: true` 时 `remote != local` 也更新
+3. **选资产**：严格匹配标准化 `platform` / 文件名，再按 `variant` 筛选；多候选并列明确报错，不要随便取 `assets[0]`
+4. **校验资产元数据**：`sha256` 必须是 64 位十六进制，缺失/格式非法直接失败；`size` 若填写应为正整数
 5. **下载**：写 `.part`，带 `Range: bytes=<已有长度>-`，只接受 206 或 200
-6. **校验**：SHA256 不符就删 `.part` 重下，绝不把坏包交给安装程序
+6. **校验**：先核对 `size`（若填写）再核对 SHA256，不符就删 `.part` 重下，绝不把坏包交给安装程序
 7. **落地**：校验通过才 `rename` 成正式文件名，然后替换/重启
 
 > 绝对不要省略第 6 步。镜像挂了不会给你坏文件，但网络中断、运营商劫持会。
@@ -325,15 +354,19 @@ Electron 里用同一套逻辑，只是 `outDir` 换成 `app.getPath('userData')
 ```bash
 python client/updater.py check  --config config/update.json --current 1.2.2
 python client/updater.py update --config config/update.json --current 1.2.2 --out ./downloads --platform linux-x64
+python client/updater.py update --config config/update.json --current 1.2.2 --platform win-x64 --variant zh-dir
 ```
+
+`check` 与 `update` 共用 `get_manifest()`：同样应用 `preferMirror`、`cacheBust` 和可选验签；`--force` 忽略版本号；`--variant` 按 `assets[].variant` 筛选。
 
 ### 5.5 PowerShell（`client/update.ps1`，Windows 客户端用）
 
 ```powershell
-.\client\update.ps1 -Config .\config\update.json -Current 1.2.2 -OutDir D:\updates -Apply "install.bat"
+.\client\update.ps1 -Config .\config\update.json -Current 1.2.2 -OutDir D:\updates -Platform win-x64
+.\client\update.ps1 -Config .\config\update.json -Current 1.2.2 -Platform win-x64 -Variant zh-dir
 ```
 
-底层用系统自带 `curl.exe` 的 `-C -` 续传，配 `--speed-limit 1024 --speed-time 30`：低于 1 KB/s 持续 30 秒自动放弃换镜像。
+底层用系统自带 `curl.exe` 的 `-C -` 续传，配 `--speed-limit 1024 --speed-time 30`：低于 1 KB/s 持续 30 秒自动放弃换镜像。同样只对 GitHub 域名套镜像、强制校验 SHA256 与 `size`、支持 `-Variant` 与 `allowDowngrade`。注意：PowerShell 客户端不做清单签名验证，若配置了 `publicKey`/`requireSignature` 会直接失败，请改用 Python 客户端。
 
 ### 5.6 C#（WPF / WinForms / 控制台）
 
@@ -411,6 +444,13 @@ mv -f app-1.2.3.tar.gz.new /opt/app/app.tar.gz && tar -xzf /opt/app/app.tar.gz -
 | `sha256 不匹配` | 传输被截断/劫持 | 删 `.part` 重下；连续两次就换镜像 |
 | `git push` 报 connection reset | 网络抖动（国内常见） | 重试 3 次，或走代理 |
 | 客户端拿不到 token 发版 | 凭据过期 | 重新 `git push` 一次，或设 `GH_TOKEN` |
+| `publish.py --push-manifest` 退出码非零 | `git add/commit/push` 失败 | 看 stderr 的 git 报错；修复后重新执行即可，资产上传是幂等的 |
+| `资产 ... 的 sha256 缺失或格式非法` | 清单没写 `sha256` 或不是 64 位十六进制 | 用 `publish.py`/`make-manifest.ps1` 重新生成清单；客户端不会跳过校验 |
+| `有 N 个资产并列匹配` | 多个资产同平台/同变体，未指定 `platform`/`variant` | 客户端加 `--platform` / `--variant`，或发布时保证每个平台+变体组合唯一 |
+| `没有匹配 platform=... 的资产` | 平台名不匹配且无 `platform: any` 兜底 | 检查清单 `platform` 字段或文件名里的平台标记 |
+| `大小不匹配` | 下载被截断或服务端返回不完整 | 客户端已删分片并换镜像重试；检查镜像/网络 |
+| `清单签名校验失败` | 清单被改动、公钥不匹配或清单未重新签名 | 确认发布时用了同一把 `--sign-key`；检查客户端配置的 `publicKey` |
+| PowerShell 客户端报“不支持验签” | 配置启用了 `publicKey`/`requireSignature` | 改用 Python 客户端，或移除验签配置 |
 
 ---
 
@@ -444,3 +484,34 @@ mv -f app-1.2.3.tar.gz.new /opt/app/app.tar.gz && tar -xzf /opt/app/app.tar.gz -
 4. `python tools/publish.py --version 1.0.0 --files "build\*" --notes "首个版本" --push-manifest`
 5. 用 `python client/updater.py check --config config/update.json --current 0.0.0` 验证返回 `update_available`
 6. 把 `client/updater.py` 或 `examples/go`、`examples/node` 里的配置换成你的仓库，接进你自己的程序
+
+---
+
+## 9. 自动化测试
+
+```powershell
+python -m unittest discover -s test -p "test_*.py" -v
+python test\validate_manifest.py
+```
+
+测试覆盖：
+
+- `test/test_updater.py`：版本比较、`allowDowngrade`、镜像候选去重（GitHub-only / 不套镜像套镜像 / A/B 形顺序）、`check`/`update` 共用 `cacheBust`、签名强制验签、资产严格选择与 `variant`、SHA256 缺失/格式非法、`size` 校验、Range 206 续传、服务端忽略 Range 重下、下载截断/哈希不符清理、本地缓存复用、CLI 退出码（本地 mock HTTP）。
+- `test/test_ed25519.py`：RFC 8032 官方测试向量、清单签名/验签、篡改检测。
+- `test/test_publish.py`：重复文件名、2 GiB 上限、`latest.json` 拒绝、同名资产复用/替换判定、`--notes-file`、`--push-manifest` 失败非零退出、清单 Schema 校验。
+- `test/manifest.schema.json` + `test/validate_manifest.py`：清单 JSON Schema（jsonschema 未安装时用等价内置校验）。
+
+## 10. 清单签名（可选增强）
+
+如果这个骨架要给别人正式使用，建议加 Ed25519（minisign 同类思路）清单签名，防仓库/账号被入侵后同时改清单和哈希：
+
+```powershell
+python tools\gen-signing-key.py signing.key       # 输出私钥文件 + 公钥(Base64)
+# 把公钥填进 config/update.json 的 publicKey；需要强制验签再把 requireSignature 设为 true
+python tools\publish.py --version 1.2.3 --files "build\*.zip" --sign-key signing.key --push-manifest
+```
+
+- 签名内容：去掉 `signature` 字段后的清单，按 `json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))` 规范化后的 UTF-8 字节。
+- 清单字段：`"signature": "<64 字节 Ed25519 签名的 Base64>"`。
+- 客户端：配置 `publicKey` 后强制验签；`requireSignature: true` 时缺少 `publicKey` 也报错。`client/ed25519.py` 零依赖实现（RFC 8032，已用官方向量验证）；PowerShell 客户端不支持验签，检测到相关配置会失败提示。
+- 私钥务必离线保存、不要提交仓库；泄露后立即轮换公钥并重新发版。

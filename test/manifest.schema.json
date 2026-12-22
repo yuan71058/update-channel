@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/yuan71058/update-channel/main/test/manifest.schema.json",
+  "title": "latest.json manifest",
+  "description": "update-channel 更新清单规范：assets[].sha256 必填且必须为 64 位十六进制；size 若填写必须为正整数",
+  "type": "object",
+  "required": ["app", "version", "assets"],
+  "properties": {
+    "app": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "pattern": "^v?\\d+(\\.\\d+){0,3}([-+][0-9A-Za-z.-]+)?$" },
+    "channel": { "type": "string", "enum": ["stable", "beta"] },
+    "tag": { "type": "string" },
+    "repo": { "type": "string", "pattern": "^[^/\\s]+/[^/\\s]+$" },
+    "published_at": { "type": "string" },
+    "notes": { "type": "string" },
+    "allowDowngrade": { "type": "boolean" },
+    "signature": { "type": "string", "pattern": "^[A-Za-z0-9+/]{86}==$" },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "size", "sha256", "url"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "platform": { "type": "string" },
+          "variant": { "type": "string" },
+          "size": { "type": "integer", "minimum": 1 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "url": { "type": "string", "pattern": "^https?://" }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

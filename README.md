@@ -4,6 +4,8 @@
 
 **用 GitHub Releases 当文件仓库，客户端走国内镜像下载。免绑卡、免实名、不限流量。**
 
+> **⚠️ 模板定位**：本仓库是通用的「自动更新骨架」模板，**不是 Notepad5 的生产更新源**。Notepad5 已使用自己仓库的 `latest.json`；本仓库根目录的 `latest.json` 只是 `fnos-play 0.0.1` 占位示例，仅用于演示固定地址检查，不要把它当成 Notepad5 的更新清单，避免两份清单混淆。
+
 ![status](https://img.shields.io/badge/status-working-brightgreen)
 ![mirrors](https://img.shields.io/badge/可用镜像-7%20个-blue)
 ![python](https://img.shields.io/badge/Python-3.8%2B-3776AB)
@@ -33,11 +35,13 @@
 **特性**
 
 - 🔁 **固定地址查版本** —— 一个 URL 永不变，改文件即生效
-- 🚀 **7 个国内镜像自动回退** —— 单个挂了不影响更新，全挂还有直连兜底
+- 🚀 **7 个国内镜像自动回退** —— 只对 GitHub 域名套镜像，单个挂了不影响更新，全挂还有直连兜底
 - ⏯️ **断点续传** —— `Range` + `.part`，下载一半断网不用重来
-- 🔒 **SHA256 强制校验** —— 镜像不可信也没关系，坏包绝不落地
+- 🔒 **SHA256 强制校验 + 大小校验** —— 清单缺少/写错 `sha256` 直接报错，坏包和截断包绝不落地
+- 🎯 **严格的资产选择** —— 标准化平台匹配 + 名称匹配 + `variant` 变体筛选，多个候选并列明确报错
+- 🔐 **可选清单签名** —— Ed25519 签名 + 客户端内置公钥验签，零第三方依赖（见[清单签名](#-清单签名可选)）
 - 🧩 **多语言示例** —— Go / Node / Python / PowerShell / C#，都验证过能跑
-- 📦 **发布一条命令** —— 打包、算哈希、建 Release、更新清单全自动
+- 📦 **发布一条命令** —— 打包、算哈希、建 Release、更新清单全自动，失败非零退出、同名资产幂等
 
 ---
 
@@ -124,6 +128,21 @@ https://raw.githubusercontent.com/<owner>/<repo>/main/latest.json
 
 > 本项目客户端对每个镜像**同时尝试 A 形和 B 形**，配置里只写 base 就行，不用记哪个站认哪种写法。
 
+**两个配置原则（很重要）**
+
+1. **`manifestUrls` 只写规范化地址**（GitHub raw + Release 回退，见 `config/update.json`），不要提前拼好镜像前缀；由客户端统一套一次镜像。否则 `preferMirror=true` 时会先生成一批「镜像套镜像」的无效 URL，白等很多次失败请求。
+2. **只有 GitHub 域名才套镜像**（`github.com` / `raw.githubusercontent.com` / `objects.githubusercontent.com` / `codeload.github.com`）。Gitee raw、自建对象存储、已经带镜像前缀的地址都会原样请求，不会被套 7 个 GitHub 镜像。
+
+国内访问 raw 不稳时，可以直接把 Gitee raw 作为备用清单源加在 `manifestUrls` 末尾（普通 HTTPS 地址，不会被套镜像）：
+
+```json
+"manifestUrls": [
+  "https://raw.githubusercontent.com/<owner>/<repo>/main/latest.json",
+  "https://github.com/<owner>/<repo>/releases/latest/download/latest.json",
+  "https://gitee.com/<owner>/<repo>/raw/main/latest.json"
+]
+```
+
 ### 可用镜像（2026-12-07 实测，本机中国电信）
 
 | 镜像（配置里填这个） | 可用写法 | 实测速度 | 拖 raw 清单 | 备注 |
@@ -168,13 +187,18 @@ python tools\publish.py --version 1.2.3 --files "build\*.zip","build\*.fpk" --no
 | 参数 | 作用 |
 |---|---|
 | `--version 1.2.3` | **必填**，版本号 |
-| `--files "build\*.zip"` | **必填**，支持通配符，可传多个 |
+| `--files "build\*.zip"` | **必填**，支持通配符，可传多个；同名文件、超过 2 GiB 会直接报错 |
 | `--notes "..."` | 更新说明，会显示在客户端 |
+| `--notes-file notes.md` | 从 UTF-8 文件读取更新说明（与 `--notes` 互斥） |
 | `--tag v1.2.3` | 默认 `v` + 版本号 |
 | `--prerelease` | 预发布，**不会**成为 `releases/latest`，适合灰度 |
-| `--push-manifest` | 同步根目录 `latest.json`（推荐每次都加） |
+| `--push-manifest` | 同步根目录 `latest.json`（推荐每次都加）；**提交或推送失败会让命令非零退出**，不再假成功 |
+| `--allow-downgrade` | 清单写入 `allowDowngrade: true`，允许客户端回退到本版本（见回滚说明） |
+| `--sign-key key.txt` | 用 Ed25519 私钥给清单签名（见[清单签名](#-清单签名可选)） |
 | `--delete` | 发完立即删除该 release，用于空跑验证 |
 | `--repo owner/name` | 覆盖配置里的仓库 |
+
+重复发布同一个 tag 时，Release 会复用并同步本次说明；上传前会先列出已有资产——**同名且大小/哈希一致直接复用，同名但内容不同先删旧资产再上传**，不会因为资产已存在而失败。
 
 也支持用 GitHub CLI 的等价实现：`.\tools\release.ps1 -Version 1.2.3 -Files .\build\* -PushManifest`（需先 `gh auth login`）。
 
@@ -187,7 +211,9 @@ python tools\publish.py --version 1.2.3 --files "build\*.zip","build\*.fpk" --no
 ### 灰度 / 回滚 / 大文件
 
 - **灰度**：`--prerelease` 发出去，让指定设备把清单地址切到该 tag 验证，稳定后再发正式版
-- **回滚**：不用删包。把根目录 `latest.json` 的 `version` 和 `assets` 改回旧版本提交一次即可（老包还在老 release 里）
+- **回滚**：客户端默认只在 `remote > local` 时更新，所以**只把根目录 `latest.json` 的 `version` 和 `assets` 改回旧版本，并不会让已经升级的客户端降级**（它只会影响还没升级的客户端）。正确做法二选一：
+  1. **推荐：发一个版本号更高、内容回退的修复版**（例如 1.2.3 有问题就发 1.2.4，包内容用 1.2.2 或带修复的构建）。所有客户端都会正常“升级”到它，无需特殊逻辑。
+  2. **显式降级**：在清单里加 `"allowDowngrade": true`（`publish.py --allow-downgrade` 会自动写入）。客户端只在 `remote != local` 且该标记为 `true` 时允许按清单版本下载，适合紧急回退；恢复稳定后请发一个正常的新版本并去掉该标记。单机应急也可以手动执行 `updater.py update --force`。
 - **> 2 GiB**：`7z a -v1900m` 分卷，把所有分卷一起传，客户端拼回完整文件后再校验
 
 ---
@@ -200,14 +226,16 @@ python tools\publish.py --version 1.2.3 --files "build\*.zip","build\*.fpk" --no
 # Python（跨平台，NAS / 服务端用）
 python client/updater.py check  --config config/update.json --current 1.2.2
 python client/updater.py update --config config/update.json --current 1.2.2 --out ./downloads --platform linux-x64
+python client/updater.py update --config config/update.json --current 1.2.2 --platform win-x64 --variant zh-dir
 ```
 
 ```powershell
 # PowerShell（Windows 客户端用，走系统 curl.exe）
 .\client\update.ps1 -Config .\config\update.json -Current 1.2.2 -OutDir D:\updates -Platform win-x64
+.\client\update.ps1 -Config .\config\update.json -Current 1.2.2 -Platform win-x64 -Variant zh-dir
 ```
 
-两者都往 stdout 吐**一行 JSON**，宿主程序直接解析：
+两者都往 stdout 吐**一行 JSON**（日志走 stderr），宿主程序直接解析：
 
 ```json
 {"status":"downloaded","version":"1.2.3","file":"...","size":48231872,"sha256":"7451...","source":"https://ghgo.de5.net/...","notes":"修复播放卡顿"}
@@ -217,16 +245,24 @@ python client/updater.py update --config config/update.json --current 1.2.2 --ou
 
 退出码：`0` 成功（含已最新）、`1` 失败。
 
+补充约定：
+
+- `check` 和 `update` 共用同一套清单获取逻辑，`preferMirror`、`cacheBust`、`publicKey` 验签对两个入口一致生效。
+- **资产选择是严格的**：先标准化 `platform` 精确匹配（如 `windows-amd64` 等价 `win-x64`），再按文件名匹配，最后才兜底 `platform: "any"`；指定 `--variant` 时按 `assets[].variant` 精确筛选；找不到或多候选并列都会明确报错，不再随便取第一个。
+- **`sha256` 是强制校验**：清单里缺失或不是 64 位十六进制直接报错；`size` 若填写，下载完成后还会核对实际字节数。
+- 清单 `allowDowngrade: true` 时，`remote != local` 也视为可更新（用于显式回滚）；`--force` 可强制下载。
+- 配置了 `publicKey` 时 Python 客户端会强制验证清单签名；PowerShell 客户端不支持验签，检测到 `publicKey`/`requireSignature` 会直接失败而不是跳过。
+
 ### 自己写客户端
 
 七步流程，任何语言都通用：
 
-1. **取清单** —— 多地址依次试，raw 地址加 `?t=时间戳` 绕过 5 分钟 CDN 缓存
-2. **比版本** —— `remote > local` 才更新（按段做数字比较，`1.10.0 > 1.9.0`）
-3. **选资产** —— 按 `platform` 或文件名匹配
-4. **选地址** —— 镜像 A/B 形 + 直连，逐个试
+1. **取清单** —— 多地址依次试；GitHub 地址套镜像（A/B 形）+ 直连，非 GitHub 地址原样请求；raw 地址加 `?t=时间戳` 绕过 5 分钟 CDN 缓存；如配置了公钥则验签
+2. **比版本** —— `remote > local` 才更新（按段做数字比较，`1.10.0 > 1.9.0`）；`allowDowngrade: true` 时允许按清单版本降级
+3. **选资产** —— 严格按标准化 `platform` / 文件名匹配，支持 `variant`；并列候选要报错
+4. **校验清单** —— `assets[].sha256` 必须是 64 位十六进制，缺失/非法直接拒绝，不能变成可选
 5. **下载** —— 写 `.part`，带 `Range: bytes=<已有长度>-`
-6. **校验** —— SHA256 不符就删分片重下，**这一步不能省**
+6. **校验** —— 核对 `size`（若填写）+ SHA256，不符就删分片重下，**这一步不能省**
 7. **落地** —— 校验通过才 `rename`，然后替换 + 重启
 
 已在本机验证过的完整示例：
@@ -254,6 +290,8 @@ self-update.bat "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" "app.exe" --silent
 updater.exe "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" 12345 --silent
 ```
 
+`updater.exe` 还会用完整映像路径校验按进程名找到的进程（不会误杀同名程序），新版本启动失败会回滚旧版本、保留 `.bak` 并返回退出码 4；参数与 bat 兼容，第 3 个参数推荐直接传 PID。
+
 `go build -trimpath -ldflags "-H windowsgui -s -w" -o updater.exe .` 即可产出，约 2 MB，可直接随程序分发。
 
 ---
@@ -262,22 +300,64 @@ updater.exe "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" 12345 --silent
 
 ```
 update-channel/
-├─ latest.json                 # 固定地址指向它（客户端查版本）
-├─ config/update.json          # 仓库名、镜像顺序、清单地址
+├─ latest.json                 # 占位模板清单（演示固定地址；Notepad5 用自己的仓库）
+├─ config/update.json          # 仓库名、镜像顺序、规范化清单地址、可选验签公钥
 ├─ tools/
 │  ├─ publish.py               # 发布器：API 直传，免 gh（推荐）
 │  ├─ release.ps1              # 发布器：走 gh CLI
-│  └─ make-manifest.ps1        # 从已有 Release 反向重建清单
+│  ├─ make-manifest.ps1        # 从已有 Release 反向重建清单
+│  └─ gen-signing-key.py       # 生成 Ed25519 清单签名密钥
 ├─ client/
 │  ├─ updater.py               # 参考客户端（Python）
-│  └─ update.ps1               # 参考客户端（PowerShell）
+│  ├─ update.ps1               # 参考客户端（PowerShell）
+│  ├─ signing.py               # 清单签名/验签封装
+│  └─ ed25519.py               # 零依赖 Ed25519 实现（RFC 8032）
 ├─ examples/
 │  ├─ go/                      # Go 示例（可编译）
 │  ├─ node/update.mjs          # Node 示例（可运行）
 │  └─ windows/                 # 自更新：无窗口 updater.exe + bat + VBS 隐藏启动 + 四语言调用示例（实机验证）
-├─ docs/USAGE.md               # 完整使用说明（8 章，含排错表）
-└─ test/                       # 本地联调用样例清单与配置
+├─ docs/USAGE.md               # 完整使用说明（含排错表、测试、签名）
+└─ test/                       # 样例清单/配置 + 自动化测试 + JSON Schema 校验
 ```
+
+---
+
+## 🧪 自动化测试
+
+```powershell
+# 全部单元测试 + 本地 mock HTTP 测试（版本比较、镜像去重、资产选择、SHA 缺失/错误、Range 续传、下载截断、签名等）
+python -m unittest discover -s test -p "test_*.py" -v
+
+# 清单 JSON Schema 校验（内置 latest.json + test/manifest-*.json）
+python test\validate_manifest.py
+python test\validate_manifest.py dist\latest.json   # 指定文件
+```
+
+- 测试只用 Python 标准库（`unittest` + `http.server`），不需要联网或第三方包。
+- `test/manifest.schema.json` 是清单的 JSON Schema（Draft 2020-12）；已安装 `jsonschema` 时校验脚本优先用它，否则使用等价的内置校验。
+- Go / Node / PowerShell 示例也做了同步加固（镜像仅 GitHub、强制 SHA256、`variant`、严格资产选择），可用 `go vet ./...`、`node --check` 验证语法。
+
+---
+
+## 🔏 清单签名（可选）
+
+默认的 SHA256 只能防止镜像篡改下载文件，防不住仓库/账号被入侵后同时改清单和哈希。需要更强保证时启用 Ed25519 清单签名：
+
+```powershell
+# 1. 生成密钥：私钥写进文件（务必保密、不要提交），同时打印公钥
+python tools\gen-signing-key.py signing.key
+
+# 2. 把输出里的 publicKey(Base64) 填进 config/update.json 的 publicKey，
+#    需要强制验签再把 requireSignature 设为 true
+
+# 3. 发布时加 --sign-key，清单会附带 signature 字段
+python tools\publish.py --version 1.2.3 --files "build\*.zip" --sign-key signing.key --push-manifest
+```
+
+- 签名对象：去掉 `signature` 字段后的清单按 `json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))` 规范化后的 UTF-8 字节；`signature` 为 64 字节 Ed25519 签名的 Base64。
+- 客户端（`client/updater.py`）在配置了 `publicKey` 时强制验签，缺签名、签名格式非法或验签失败都会拒绝清单；`requireSignature: true` 时缺少 `publicKey` 也会报错。
+- `client/ed25519.py` 是零依赖的 RFC 8032 实现（已用官方测试向量验证），不装任何加密库也能用；PowerShell 客户端不支持验签，检测到 `publicKey`/`requireSignature` 会直接失败提示改用 Python 客户端。
+- 签名只能保护“清单未被篡改”；私钥请离线保存并限制仓库写权限，泄露后立即轮换公钥并重新发版。
 
 ---
 
@@ -292,6 +372,7 @@ update-channel/
 | 仓库可见性 | **必须公开**。私有仓库下载要 token，等于把仓库密码发给所有用户 |
 | 镜像可靠性 | 第三方服务，说关就关。配置里放 5–7 个，任意一个活着就不影响更新 |
 | 完整性 | 镜像不改包，但**保证来自你自己的 SHA256 校验，不是来自镜像** |
+| 清单防篡改 | 默认只校验包哈希；仓库/账号可能被入侵时启用**可选 Ed25519 清单签名**，客户端内置公钥验签后再信任清单里的 SHA256 |
 
 ---
 
@@ -320,6 +401,6 @@ update-channel/
 
 **如果这个项目帮你省下了对象存储的钱，点个 ⭐ 就行。**
 
-`Latest: 0.0.1（占位）` · `Last sync: 2026-12-07`
+`模板占位示例 · 根目录 latest.json 仅用于演示，Notepad5 请使用自己仓库的清单 · 2026-12-22`
 
 </div>
