@@ -259,6 +259,8 @@ python tools\publish.py --version 1.2.3 --files "build\*.zip","build\*.fpk" --no
 - 上传资产前先分页列出 Release 已有资产：**同名且大小、digest 都一致就复用（跳过上传）；同名但内容不同则先删除旧资产再上传**，重复执行同一版本不会因同名资产失败。
 - 任何上传失败、清单推送失败都会以非零状态退出。
 
+> `tools/release.ps1`（GitHub CLI 版）是基础替代方案：支持 `-Notes` / `-Prerelease` / `-PushManifest`，但**不支持** `--notes-file`、`--sign-key`、`--allow-downgrade`，`-PushManifest` 推送失败只告警；需要完整能力与严格失败语义请使用 `publish.py`。
+
 ### 4.3 灰度与回滚
 
 - **灰度**：`--prerelease` 发出去，只让特定设备把清单地址切到该 tag 的 `latest.json` 验证，确认没问题再发正式版。
@@ -298,56 +300,68 @@ python tools\publish.py --version 1.2.3 --files "build\app-1.2.3.zip.*" --push-m
 ```bash
 cd examples/go
 go run . check  -current 1.0.0
-go run . update -current 1.0.0 -out ./downloads -platform windows-amd64
+go run . update -current 1.0.0 -out ./downloads -platform windows-amd64 -variant zh-dir
 ```
 
 核心就是 4 个函数，可以直接抄进你的项目：
 
 ```go
-// 1) 镜像候选：A 形 + B 形 + 直连
+// 1) 镜像候选：只有 GitHub 域名才套 A 形 + B 形 + 直连；非 GitHub 地址原样返回
+func isGitHubURL(raw string) bool {
+    u, err := url.Parse(strings.TrimSpace(raw))
+    if err != nil { return false }
+    return githubHosts[strings.ToLower(u.Hostname())]
+}
+
 func candidates(rawURL string, preferMirror bool) []string {
+    rawURL = strings.TrimSpace(rawURL)
+    if !isGitHubURL(rawURL) { return []string{rawURL} }
     hostPath := regexp.MustCompile(`^https?://`).ReplaceAllString(rawURL, "")
     var mirrorURLs []string
     for _, m := range mirrors {
-        m = strings.TrimRight(m, "/")
+        m = strings.TrimRight(strings.TrimSpace(m), "/")
+        if m == "" || strings.HasPrefix(rawURL, m+"/") { continue }
         mirrorURLs = append(mirrorURLs, m+"/"+rawURL, m+"/"+hostPath)
     }
+    // preferMirror=true 时镜像在前、直连兜底；最后按原顺序去重
     ...
 }
 
 // 2) 断点续传
 req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
-// 3) 校验
+// 3) 校验：先核对 size，再比对强制 SHA256（validateAsset 已确保 64 位十六进制）
+if asset.Size > 0 && st.Size() != asset.Size { os.Remove(part); return ..., errors.New("大小不匹配") }
 h := sha256.Sum256(data)  // 与 asset.SHA256 比较
 // 4) 原子落地
 os.Rename(part, dest)
 ```
 
-`examples/go/main.go` 里还包含：版本分段比较、清单多地址回退、已下载文件的本地复用、`UPDATE_MANIFEST_URLS` 环境变量覆盖（联调用）。
+`examples/go/main.go` 里还包含：版本分段比较、`allowDowngrade`、清单多地址回退、`validateAsset`/`sha256File` 强制校验、严格平台 + `variant` 选包（并列报错）、已下载文件的本地复用、`UPDATE_MANIFEST_URLS` 环境变量覆盖（联调用）。
 
 ### 5.3 Node / JavaScript（`examples/node`，已运行验证）
 
 ```bash
 cd examples/node
 node update.mjs check  --current 1.0.0
-node update.mjs update --current 1.0.0 --out ./downloads --platform win-x64
+node update.mjs update --current 1.0.0 --out ./downloads --platform win-x64 --variant zh-dir
 ```
 
 关键片段（Node 18+ 自带 fetch，零依赖）：
 
 ```js
-// 续传：已有 .part 就从长度往后要
+// 续传：已有 .part 就从长度往后要；只有 GitHub 地址才套镜像
 const have = existsSync(part) ? statSync(part).size : 0;
-const res = await fetch(url, { headers: have ? { Range: `bytes=${have}-` } : {} });
+const res = await fetch(url, { headers: have > 0 ? { Range: `bytes=${have}-` } : {} });
 const append = have > 0 && res.status === 206;
 await pipeline(Readable.fromWeb(res.body), createWriteStream(part, append ? { flags: 'a' } : { flags: 'w' }));
 
-// 校验后原子改名
-if (await fileSha256(part) !== asset.sha256.toUpperCase()) { rmSync(part); throw new Error('sha256 不匹配'); }
+// 校验：先核对 size（若清单填写），再比对强制 SHA256，通过后原子改名
+if (asset.size && statSync(part).size !== asset.size) { rmSync(part); throw new Error(`大小不匹配`); }
+if (await fileSha256(part) !== asset.sha256) { rmSync(part); throw new Error('sha256 不匹配'); }
 renameSync(part, dest);
 ```
 
-Electron 里用同一套逻辑，只是 `outDir` 换成 `app.getPath('userData')`，替换完成后 `app.relaunch(); app.exit()`。
+`parseAsset` 要求 `sha256` 必须是 64 位十六进制；`pickAsset` 先标准化 `platform` 精确匹配、再按名称匹配、最后 `platform: "any"` 兜底，支持 `--variant`，并列候选直接报错。Electron 里用同一套逻辑，只是 `outDir` 换成 `app.getPath('userData')`，替换完成后 `app.relaunch(); app.exit()`。
 
 ### 5.4 Python（`client/updater.py`，本项目成品）
 
@@ -395,7 +409,7 @@ static string Sha256Of(string path)
 }
 ```
 
-调用顺序和别的语言一样：`DownloadAsync` → `Sha256Of` 对比 → `File.Move(part, dest, overwrite: true)`。
+调用顺序和别的语言一样：`DownloadAsync` → 核对 `size`（若清单填写）→ `Sha256Of` 与清单 `sha256` 比较 → `File.Move(part, dest, overwrite: true)`。注意清单 `sha256` 缺失或不是 64 位十六进制时应直接拒绝该资产，且比较时统一转大写（`Convert.ToHexString` 输出即大写）。
 
 ### 5.7 Linux / macOS 一行版（不写程序）
 
@@ -410,7 +424,7 @@ sha256sum app-1.2.3.tar.gz    # 与清单里的 sha256 比对
 
 ### 5.8 自更新：替换正在运行的程序
 
-**Windows**（exe 不能被自己覆盖）——下载校验完后交给独立的 bat：
+**Windows**（exe 不能被自己覆盖）——下载校验完后交给独立的 bat / `updater.exe`（完整实现见 [`examples/windows`](../examples/windows/README.md)）：
 
 ```bat
 @echo off
@@ -419,6 +433,8 @@ tasklist /fi "imagename eq fnos-play.exe" 2>nul | find /i "fnos-play.exe" >nul &
 move /y "%~dp0fnos-play-1.2.3-win-x64.exe" "%LOCALAPPDATA%\fnos-play\fnos-play.exe"
 start "" "%LOCALAPPDATA%\fnos-play\fnos-play.exe"
 ```
+
+> 上面只是最小示意，缺少重试、备份回滚和自删。仓库里的 `self-update.bat` 支持传进程名或 PID；`updater.exe`（Go `-H windowsgui`）还会按完整路径校验进程、启动失败时回滚旧版本、保留 `.bak` 并返回退出码 4。按进程名等待时优先用 `updater.exe`，或直接传主程序 PID。
 
 **Linux**（原子替换 + 重新 exec）：
 

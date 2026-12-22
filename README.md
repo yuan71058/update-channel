@@ -13,7 +13,7 @@
 ![go](https://img.shields.io/badge/Go-1.21%2B-00ADD8)
 ![node](https://img.shields.io/badge/Node-18%2B-339933)
 
-[快速开始](#-快速开始) · [镜像列表](#-镜像加速) · [发布新版本](#-发版本) · [客户端接入](#-客户端接入) · [完整文档](docs/USAGE.md)
+[快速开始](#-快速开始) · [镜像列表](#-镜像加速) · [发布新版本](#-发版本) · [客户端接入](#-客户端接入) · [自动化测试](#-自动化测试) · [清单签名](#-清单签名可选) · [完整文档](docs/USAGE.md)
 
 </div>
 
@@ -200,7 +200,7 @@ python tools\publish.py --version 1.2.3 --files "build\*.zip","build\*.fpk" --no
 
 重复发布同一个 tag 时，Release 会复用并同步本次说明；上传前会先列出已有资产——**同名且大小/哈希一致直接复用，同名但内容不同先删旧资产再上传**，不会因为资产已存在而失败。
 
-也支持用 GitHub CLI 的等价实现：`.\tools\release.ps1 -Version 1.2.3 -Files .\build\* -PushManifest`（需先 `gh auth login`）。
+也提供 GitHub CLI 版 `.\tools\release.ps1 -Version 1.2.3 -Files .\build\* -PushManifest`（需先 `gh auth login`）。它是基础替代方案：不支持 `--notes-file`、`--sign-key`、`--allow-downgrade`，`-PushManifest` 推送失败只告警不会让命令失败；需要这些能力请用 `publish.py`。
 
 ### 凭据怎么来
 
@@ -269,12 +269,12 @@ python client/updater.py update --config config/update.json --current 1.2.2 --pl
 
 | 语言 | 位置 | 验证方式 |
 |---|---|---|
-| **Go** | [`examples/go`](examples/go) | `go vet` 无告警、编译通过、实跑下载 1.8 MB 包并校验成功 |
-| **Node** | [`examples/node`](examples/node) | 实跑 check + update 成功 |
-| **Python** | [`client/updater.py`](client/updater.py) | 多镜像/续传/回退/幂等全部实测 |
-| **PowerShell** | [`client/update.ps1`](client/update.ps1) | 实测下载 + SHA256 校验 |
+| **Go** | [`examples/go`](examples/go) | `go vet` 无告警、编译通过；镜像仅 GitHub、强制 SHA256/`size`、`variant` 严格选包 |
+| **Node** | [`examples/node`](examples/node) | `node --check` 通过；本地 mock HTTP 实跑 check + update（含 `variant`、并列报错）成功 |
+| **Python** | [`client/updater.py`](client/updater.py) | 单元测试 + 本地 mock HTTP 覆盖多镜像/续传/截断/回退/幂等/签名/缓存绕过 |
+| **PowerShell** | [`client/update.ps1`](client/update.ps1) | 本地 mock HTTP 实跑下载 + SHA256/size 校验 + `variant` 选择 + 并列报错 |
 | **C#** | [文档 5.6 节](docs/USAGE.md#56-cwpf--winforms--控制台) | 片段已用 `dotnet build` 编译验证 |
-| **Windows 自更新** | [`examples/windows`](examples/windows) | 实机跑通：等待运行中的主程序退出 → 替换 → 备份清理 → bat 自删，退出码 0 |
+| **Windows 自更新** | [`examples/windows`](examples/windows) | 实机跑通：正常替换退出码 0 且不误杀同名进程；启动失败退出码 4 回滚并保留 `.bak` |
 
 Windows 上运行中的 exe 不能覆盖自己，必须交给独立进程。仓库里的 [`examples/windows/self-update.bat`](examples/windows/self-update.bat) 已经处理了等待超时强杀、替换重试、失败回滚和自删：
 
@@ -282,7 +282,7 @@ Windows 上运行中的 exe 不能覆盖自己，必须交给独立进程。仓�
 self-update.bat "%TEMP%\app-1.2.3.exe" "C:\app\app.exe" "app.exe" --silent
 ```
 
-调用方式（C# / Python / Node / PowerShell 四种）、五个必踩的坑（CRLF、`timeout` 在重定向下失效、嵌套引号、UAC、自删）和自测脚本见 👉 **[examples/windows/README.md](examples/windows/README.md)**
+调用方式（C# / Python / Node / PowerShell 四种）、六个必踩的坑（CRLF、`timeout` 在重定向下失效、嵌套引号、UAC、自删、自删弹窗）和自测脚本见 👉 **[examples/windows/README.md](examples/windows/README.md)**
 
 **不想看到黑框**：bat 是控制台程序，自己隐藏不了。同目录提供 [`updater/`](examples/windows/updater) —— 用 Go 编成 `-H windowsgui` 的 `updater.exe`，没有控制台子系统，运行中窗口句柄恒为 `0`，参数与 bat 一致，逻辑（等待、重试、回滚、自删）完全相同：
 
@@ -393,7 +393,7 @@ python tools\publish.py --version 1.2.3 --files "build\*.zip" --sign-key signing
 **Q：版本号有什么要求？**
 `1.2.3` 这种按段数字比较，`1.10.0 > 1.9.0` 正确。别超过四段。
 
-更多细节（GitHub 逐步设置、C# 完整片段、9 类报错的处理）见 👉 **[docs/USAGE.md](docs/USAGE.md)**
+更多细节（GitHub 逐步设置、C# 完整片段、排错表、自动化测试、清单签名）见 👉 **[docs/USAGE.md](docs/USAGE.md)**
 
 ---
 
