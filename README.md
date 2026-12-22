@@ -4,7 +4,7 @@
 
 **用 GitHub Releases 当文件仓库，客户端走国内镜像下载。免绑卡、免实名、不限流量。**
 
-> **⚠️ 模板定位**：本仓库是通用的「自动更新骨架」模板，**不是 Notepad5 的生产更新源**。Notepad5 已使用自己仓库的 `latest.json`；本仓库根目录的 `latest.json` 只是 `fnos-play 0.0.1` 占位示例，仅用于演示固定地址检查，不要把它当成 Notepad5 的更新清单，避免两份清单混淆。
+> **⚠️ 当前用途**：本仓库同时提供通用自动更新模板，仓库根目录的 `latest.json` 已配置为 **FastGithub** 的正式更新清单（`app=fastgithub`，Windows 客户端读取 `win-x64` 资产）；`config/update.json` 为对应的发布配置。模板通用说明仍适用于其他项目，其他项目请使用自己的仓库与 `app` 标识。
 
 ![status](https://img.shields.io/badge/status-working-brightgreen)
 ![mirrors](https://img.shields.io/badge/可用镜像-7%20个-blue)

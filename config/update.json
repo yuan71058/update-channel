@@ -1,6 +1,6 @@
 {
-  "app": "fnos-play",
-  "_comment": "通用模板：repo 绑定 yuan71058/update-channel，实际使用请替换成你自己的仓库。manifestUrls 只保留规范化地址（raw + Release 回退），镜像由客户端统一套一次；Gitee raw、对象存储等非 GitHub 地址也可直接加入 manifestUrls，不会被套镜像",
+  "app": "fastgithub",
+  "_comment": "FastGithub 更新通道：repo 绑定 yuan71058/update-channel，manifestUrls 只保留规范化地址（raw + Release 回退），镜像由客户端统一套一次",
   "_giteeExample": "https://gitee.com/<owner>/<repo>/raw/main/latest.json",
   "repo": "yuan71058/update-channel",
   "tagPrefix": "v",
@@ -20,7 +20,7 @@
     "https://raw.githubusercontent.com/yuan71058/update-channel/main/latest.json",
     "https://github.com/yuan71058/update-channel/releases/latest/download/latest.json"
   ],
-  "assetPattern": "{app}-{version}-{platform}.{ext}",
+  "assetPattern": "{app}_{platform}.{ext}",
   "requireSignature": false,
   "publicKey": ""
 }
