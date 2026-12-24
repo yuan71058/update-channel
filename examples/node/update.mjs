@@ -19,11 +19,13 @@ const REPO = 'yuan71058/update-channel';
 const MIRRORS = [
   'https://ghgo.de5.net',
   'https://ghproxy.felicity.land',
+  'https://xsadwsd.kdns.fr',
   'https://gh-proxy.com',
   'https://www.gh-proxy.cn/github',
   'https://fastgit.cc',
   'https://gh.07150721.xyz',
   'https://gh.nxnow.top',
+  'https://ghproxy.icu',
   'https://pull.525301.xyz',
   'https://ghproxy.net',
 ];
