@@ -15,6 +15,7 @@ import { Readable } from 'node:stream';
 
 // ---------- 配置 ----------
 const REPO = 'yuan71058/update-channel';
+// ghgo.de5.net 为默认加速镜像，永远第一个尝试；其余按顺序回退。
 const MIRRORS = [
   'https://ghgo.de5.net',
   'https://ghproxy.felicity.land',

@@ -128,10 +128,11 @@ https://raw.githubusercontent.com/<owner>/<repo>/main/latest.json
 
 > 本项目客户端对每个镜像**同时尝试 A 形和 B 形**，配置里只写 base 就行，不用记哪个站认哪种写法。
 
-**两个配置原则（很重要）**
+**三个配置原则（很重要）**
 
 1. **`manifestUrls` 只写规范化地址**（GitHub raw + Release 回退，见 `config/update.json`），不要提前拼好镜像前缀；由客户端统一套一次镜像。否则 `preferMirror=true` 时会先生成一批「镜像套镜像」的无效 URL，白等很多次失败请求。
 2. **只有 GitHub 域名才套镜像**（`github.com` / `raw.githubusercontent.com` / `objects.githubusercontent.com` / `codeload.github.com`）。Gitee raw、自建对象存储、已经带镜像前缀的地址都会原样请求，不会被套 9 个 GitHub 镜像。
+3. **`defaultMirror` 指定默认加速镜像**，当前为 `https://ghgo.de5.net`：客户端无论 `mirrors` 顺序怎么排，都会先把它放在镜像候选第一位并在 `mirrors` 中自动去重，其余镜像再按 `mirrors` 顺序回退。
 
 国内访问 raw 不稳时，可以直接把 Gitee raw 作为备用清单源加在 `manifestUrls` 末尾（普通 HTTPS 地址，不会被套镜像）：
 
@@ -147,7 +148,7 @@ https://raw.githubusercontent.com/<owner>/<repo>/main/latest.json
 
 | 镜像（配置里填这个） | 可用写法 | 实测速度 | 拖 raw 清单 | 备注 |
 |---|---|:---:|:---:|---|
-| `ghgo.de5.net` | A / B | **424 KB/s** | ✅ | 首选，最稳 |
+| `ghgo.de5.net` | A / B | **424 KB/s** | ✅ | **默认加速**（`defaultMirror`），首选，最稳 |
 | `ghproxy.felicity.land` | A / B | **487–516 KB/s** | ✅ | 2026-12-24 新增，快且稳，主力备选 |
 | `gh-proxy.com` | A / B | 200–273 KB/s | ✅ | 次选 |
 | `www.gh-proxy.cn/github` | base 自带 `/github` | 229 KB/s | ✅ | 填 `https://www.gh-proxy.cn/github` |

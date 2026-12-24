@@ -28,7 +28,10 @@ $curl = (Get-Command curl.exe -ErrorAction SilentlyContinue).Source
 if (-not $curl) { throw '找不到 curl.exe（Windows 10 1803+ 自带）' }
 
 $cfg = Get-Content -LiteralPath $Config -Raw -Encoding UTF8 | ConvertFrom-Json
-$mirrors = @($cfg.mirrors | Where-Object { $_ })
+$mirrors = @($cfg.mirrors | Where-Object { $_ } | ForEach-Object { "$_".Trim().TrimEnd('/') })
+$defaultMirror = if ($cfg.defaultMirror) { "$($cfg.defaultMirror)".Trim().TrimEnd('/') } else { '' }
+if ($defaultMirror) { $mirrors = @($defaultMirror) + @($mirrors | Where-Object { $_ -ne $defaultMirror }) }
+$mirrors = @($mirrors | Select-Object -Unique)
 $prefer = if ($null -eq $cfg.preferMirror) { $true } else { [bool]$cfg.preferMirror }
 
 if (($cfg.publicKey -and "$($cfg.publicKey)".Trim()) -or $cfg.requireSignature) {

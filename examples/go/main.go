@@ -32,6 +32,7 @@ const (
 	repo = "yuan71058/update-channel"
 )
 
+// ghgo.de5.net 为默认加速镜像，永远第一个尝试；其余按顺序回退。
 var mirrors = []string{
 	"https://ghgo.de5.net",
 	"https://ghproxy.felicity.land",

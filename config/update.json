@@ -7,6 +7,7 @@
   "channel": "stable",
   "preferMirror": true,
   "cacheBust": true,
+  "defaultMirror": "https://ghgo.de5.net",
   "mirrors": [
     "https://ghgo.de5.net",
     "https://ghproxy.felicity.land",

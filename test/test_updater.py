@@ -195,6 +195,35 @@ class CandidatesTests(unittest.TestCase):
         self.assertEqual(len(cands), 3)
 
 
+class ResolveMirrorsTests(unittest.TestCase):
+    def test_default_mirror_always_first_and_deduped(self):
+        cfg = {
+            "defaultMirror": "https://ghgo.de5.net/",
+            "mirrors": [
+                "https://m1.example",
+                "https://ghgo.de5.net",
+                "https://m2.example",
+                "https://m1.example/",
+            ],
+        }
+        self.assertEqual(
+            updater.resolve_mirrors(cfg),
+            ["https://ghgo.de5.net", "https://m1.example", "https://m2.example"],
+        )
+
+    def test_default_mirror_prepended_when_missing_from_mirrors(self):
+        cfg = {"defaultMirror": "https://ghgo.de5.net", "mirrors": ["https://m1.example"]}
+        self.assertEqual(
+            updater.resolve_mirrors(cfg),
+            ["https://ghgo.de5.net", "https://m1.example"],
+        )
+
+    def test_without_default_mirror_keeps_configured_order(self):
+        cfg = {"mirrors": ["https://m1.example", "https://m2.example/"]}
+        self.assertEqual(updater.resolve_mirrors(cfg), ["https://m1.example", "https://m2.example"])
+        self.assertEqual(updater.resolve_mirrors({}), [])
+
+
 class FetchManifestTests(unittest.TestCase):
     def test_mirror_fallback_order_and_dedupe(self):
         url = "https://raw.githubusercontent.com/o/r/main/latest.json"

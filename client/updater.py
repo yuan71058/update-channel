@@ -107,6 +107,19 @@ def candidates(url, mirrors, prefer_mirror=False):
     return uniq
 
 
+def resolve_mirrors(cfg):
+    """返回实际使用的镜像顺序：defaultMirror（默认加速）永远排第一，其余按 mirrors 顺序去重。"""
+    mirrors = []
+    for m in cfg.get("mirrors") or []:
+        m = str(m or "").strip().rstrip("/")
+        if m and m not in mirrors:
+            mirrors.append(m)
+    default = str(cfg.get("defaultMirror") or "").strip().rstrip("/")
+    if default:
+        mirrors = [default] + [m for m in mirrors if m != default]
+    return mirrors
+
+
 def fetch_manifest(urls, mirrors, timeout=20, prefer_mirror=False, cache_bust=False):
     errors = []
     for u in urls:
@@ -153,7 +166,7 @@ def get_manifest(cfg):
     pref = bool(cfg.get("preferMirror", True))
     bust = bool(cfg.get("cacheBust", False))
     timeout = cfg.get("timeout", 20)
-    manifest, src = fetch_manifest(cfg["manifestUrls"], cfg.get("mirrors", []),
+    manifest, src = fetch_manifest(cfg["manifestUrls"], resolve_mirrors(cfg),
                                    timeout=timeout, prefer_mirror=pref, cache_bust=bust)
     verify_manifest(manifest, cfg)
     return manifest, src
@@ -363,7 +376,7 @@ def cmd_update(cfg, args):
         used = "local-cache"
     else:
         used, last_err = None, None
-        for cand in candidates(asset["url"], cfg.get("mirrors", []), pref):
+        for cand in candidates(asset["url"], resolve_mirrors(cfg), pref):
             for attempt in (1, 2):
                 try:
                     log(f"[download] {cand} (第 {attempt} 次)")
