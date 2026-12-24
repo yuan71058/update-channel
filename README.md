@@ -7,7 +7,7 @@
 > **⚠️ 当前用途**：本仓库同时提供通用自动更新模板，仓库根目录的 `latest.json` 已配置为 **FastGithub** 的正式更新清单（`app=fastgithub`，Windows 客户端读取 `win-x64` 资产）；`config/update.json` 为对应的发布配置。模板通用说明仍适用于其他项目，其他项目请使用自己的仓库与 `app` 标识。
 
 ![status](https://img.shields.io/badge/status-working-brightgreen)
-![mirrors](https://img.shields.io/badge/可用镜像-7%20个-blue)
+![mirrors](https://img.shields.io/badge/可用镜像-9%20个-blue)
 ![python](https://img.shields.io/badge/Python-3.8%2B-3776AB)
 ![powershell](https://img.shields.io/badge/PowerShell-7%2B-5391FE)
 ![go](https://img.shields.io/badge/Go-1.21%2B-00ADD8)
@@ -35,7 +35,7 @@
 **特性**
 
 - 🔁 **固定地址查版本** —— 一个 URL 永不变，改文件即生效
-- 🚀 **7 个国内镜像自动回退** —— 只对 GitHub 域名套镜像，单个挂了不影响更新，全挂还有直连兜底
+- 🚀 **9 个国内镜像自动回退** —— 只对 GitHub 域名套镜像，单个挂了不影响更新，全挂还有直连兜底
 - ⏯️ **断点续传** —— `Range` + `.part`，下载一半断网不用重来
 - 🔒 **SHA256 强制校验 + 大小校验** —— 清单缺少/写错 `sha256` 直接报错，坏包和截断包绝不落地
 - 🎯 **严格的资产选择** —— 标准化平台匹配 + 名称匹配 + `variant` 变体筛选，多个候选并列明确报错
@@ -60,8 +60,8 @@ flowchart LR
     B --> D
     subgraph MIR["国内镜像"]
         M1["ghgo.de5.net"]
-        M2["gh-proxy.com"]
-        M3["其他 5 个镜像"]
+        M2["ghproxy.felicity.land"]
+        M3["其他 7 个镜像"]
     end
     C --> M1
     C --> M2
@@ -131,7 +131,7 @@ https://raw.githubusercontent.com/<owner>/<repo>/main/latest.json
 **两个配置原则（很重要）**
 
 1. **`manifestUrls` 只写规范化地址**（GitHub raw + Release 回退，见 `config/update.json`），不要提前拼好镜像前缀；由客户端统一套一次镜像。否则 `preferMirror=true` 时会先生成一批「镜像套镜像」的无效 URL，白等很多次失败请求。
-2. **只有 GitHub 域名才套镜像**（`github.com` / `raw.githubusercontent.com` / `objects.githubusercontent.com` / `codeload.github.com`）。Gitee raw、自建对象存储、已经带镜像前缀的地址都会原样请求，不会被套 7 个 GitHub 镜像。
+2. **只有 GitHub 域名才套镜像**（`github.com` / `raw.githubusercontent.com` / `objects.githubusercontent.com` / `codeload.github.com`）。Gitee raw、自建对象存储、已经带镜像前缀的地址都会原样请求，不会被套 9 个 GitHub 镜像。
 
 国内访问 raw 不稳时，可以直接把 Gitee raw 作为备用清单源加在 `manifestUrls` 末尾（普通 HTTPS 地址，不会被套镜像）：
 
@@ -143,16 +143,18 @@ https://raw.githubusercontent.com/<owner>/<repo>/main/latest.json
 ]
 ```
 
-### 可用镜像（2026-12-07 实测，本机中国电信）
+### 可用镜像（2026-12-07 实测，新增镜像 2026-12-24 实测；本机中国电信）
 
 | 镜像（配置里填这个） | 可用写法 | 实测速度 | 拖 raw 清单 | 备注 |
 |---|---|:---:|:---:|---|
 | `ghgo.de5.net` | A / B | **424 KB/s** | ✅ | 首选，最稳 |
+| `ghproxy.felicity.land` | A / B | **487–516 KB/s** | ✅ | 2026-12-24 新增，快且稳，主力备选 |
 | `gh-proxy.com` | A / B | 200–273 KB/s | ✅ | 次选 |
 | `www.gh-proxy.cn/github` | base 自带 `/github` | 229 KB/s | ✅ | 填 `https://www.gh-proxy.cn/github` |
 | `fastgit.cc` | **仅 A 形** | 459 KB/s（已缓存） | ✅ | 新包首次拉取容易超时，别排第一 |
 | `gh.07150721.xyz` | 仅 B 形 | 65 KB/s | ✅ | 慢 |
 | `gh.nxnow.top` | A / B | 37 KB/s | ✅ | 能用但慢 |
+| `pull.525301.xyz` | **仅 A 形** | 71 KB/s | ✅ | 2026-12-24 新增，B 形 TLS 易超时；放兜底 |
 | `ghproxy.net` | B 形 | 25 KB/s | ✅ | 兜底 |
 
 所有镜像下载同一文件的 SHA256 完全一致（`7451FBBF37FE`），是透明转发，没有二次加工。
@@ -370,7 +372,7 @@ python tools\publish.py --version 1.2.3 --files "build\*.zip" --sign-key signing
 | API 频率 | 未认证 `api.github.com` **60 次/小时/IP**，所以版本检查走静态文件，别轮询 API |
 | 缓存延迟 | raw 的内容有 **约 5 分钟 CDN 缓存**，加 `?t=` 时间戳可立即生效（已默认开启） |
 | 仓库可见性 | **必须公开**。私有仓库下载要 token，等于把仓库密码发给所有用户 |
-| 镜像可靠性 | 第三方服务，说关就关。配置里放 5–7 个，任意一个活着就不影响更新 |
+| 镜像可靠性 | 第三方服务，说关就关。配置里放 5–9 个，任意一个活着就不影响更新 |
 | 完整性 | 镜像不改包，但**保证来自你自己的 SHA256 校验，不是来自镜像** |
 | 清单防篡改 | 默认只校验包哈希；仓库/账号可能被入侵时启用**可选 Ed25519 清单签名**，客户端内置公钥验签后再信任清单里的 SHA256 |
 
@@ -385,7 +387,7 @@ python tools\publish.py --version 1.2.3 --files "build\*.zip" --sign-key signing
 正常发版不会。会被限流的是：拿 raw 当 CDN 给成千上万人高并发拉大文件、用 `api.github.com` 无认证高频轮询。每天检查一两次，用 Release 资产，完全没问题。
 
 **Q：镜像挂了怎么办？**
-7 个候选任意一个活着就行；全挂还有 GitHub 直连兜底（慢但能通）。要紧业务建议再加一级自建源（NAS + Cloudflare Tunnel 或对象存储）。
+9 个候选任意一个活着就行；全挂还有 GitHub 直连兜底（慢但能通）。要紧业务建议再加一级自建源（NAS + Cloudflare Tunnel 或对象存储）。
 
 **Q：多久检查一次合适？**
 启动时一次 + 每 24 小时一次足够。做成秒级轮询既浪费也会被限流。

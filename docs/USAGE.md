@@ -1,7 +1,7 @@
 # 使用说明（完整版）
 
 > 对象：想用「GitHub Release 当文件仓库 + 国内镜像加速」给自己软件做自动更新的人。
-> 全文基于本机 2026-12-07 的真实实测，不是抄文档。
+> 全文基于本机 2026-12-07 的真实实测（新增镜像 2026-12-24 复测），不是抄文档。
 
 ---
 
@@ -116,19 +116,23 @@ update-channel/
 **两条铁律：**
 
 1. **配置里的 `manifestUrls` / `assets[].url` 只写 GitHub 原始地址**，镜像由客户端统一套一次。不要把 `https://ghgo.de5.net/raw.githubusercontent.com/...` 这类镜像地址写进清单地址，否则 `preferMirror=true` 时会先拼出一批「镜像套镜像」的无效 URL（如 `ghgo/https://ghgo...`），真正的地址排到最后，检查更新白等很多次失败请求。
-2. **只有 GitHub 域名才套镜像**（`github.com`、`raw.githubusercontent.com`、`objects.githubusercontent.com`、`codeload.github.com`）。Gitee raw、自建对象存储、已经带镜像前缀的地址都原样请求，不会被套 7 个镜像。Gitee raw 可以作为可配置的备用清单源直接加到 `manifestUrls` 末尾（例如 `https://gitee.com/<owner>/<repo>/raw/main/latest.json`），适合国内访问。
+2. **只有 GitHub 域名才套镜像**（`github.com`、`raw.githubusercontent.com`、`objects.githubusercontent.com`、`codeload.github.com`）。Gitee raw、自建对象存储、已经带镜像前缀的地址都原样请求，不会被套 9 个镜像。Gitee raw 可以作为可配置的备用清单源直接加到 `manifestUrls` 末尾（例如 `https://gitee.com/<owner>/<repo>/raw/main/latest.json`），适合国内访问。
 
 ### 2.2 现在能用的镜像（实测）
 
 | 镜像 | 形式 | 速度 | 拖 raw | 备注 |
 |---|---|---|---|---|
 | `ghgo.de5.net` | A / B | 424 KB/s | ✅ | 首选，稳 |
+| `ghproxy.felicity.land` | A / B | **487–516 KB/s** | ✅ | 2026-12-24 新增，快且稳，主力备选 |
 | `gh-proxy.com` | A / B | 200–273 KB/s | ✅ | 其次，也稳 |
 | `www.gh-proxy.cn/github` | base 要带 `/github` | 229 KB/s | ✅ | 填 `https://www.gh-proxy.cn/github` |
 | `fastgit.cc` | **仅 A 形** | 459 KB/s（已缓存） | ✅ | 新包首次拉容易超时，别排第一 |
 | `gh.07150721.xyz` | 仅 B 形 | 65 KB/s | ✅ | 慢 |
 | `gh.nxnow.top` | A / B | 37 KB/s | ✅ | 能用但慢 |
+| `pull.525301.xyz` | **仅 A 形** | 71 KB/s | ✅ | 2026-12-24 新增，B 形 TLS 易超时；放兜底 |
 | `ghproxy.net` | B 形 | 25 KB/s | ✅ | 兜底 |
+
+> 2026-12-24 新增的两个镜像均通过三条判据（206 + `Content-Range` 总长一致 + 完整下载 SHA256 与源文件 `7451FBBF37FE...` 一致）；`pull.525301.xyz` 的 B 形会 TLS 握手超时，所以实际只有 A 形可用。
 
 > 另外测过 `xiake.pro/github` 和 `github.akams.cn`，一个只返回网页、一个连接被拒，都不可用，已从配置和文档里剔除。
 
@@ -479,7 +483,7 @@ mv -f app-1.2.3.tar.gz.new /opt/app/app.tar.gz && tar -xzf /opt/app/app.tar.gz -
 正常发版不会。会被限流的是两件事：一是拿 `raw` 当 CDN 给成千上万人高并发拉大文件，二是用 `api.github.com` 无认证高频轮询（60 次/小时/IP）。用 Release 资产 + 每天检查一两次，完全没问题。
 
 **Q：镜像挂了怎么办？**
-配置里 5–7 个候选，任意一个活着就能更新；全挂还有 GitHub 直连兜底（慢但能通）。真要紧的业务，建议加一个自建源（NAS + Tunnel，或对象存储）作为最后一级。
+配置里 5–9 个候选，任意一个活着就能更新；全挂还有 GitHub 直连兜底（慢但能通）。真要紧的业务，建议加一个自建源（NAS + Tunnel，或对象存储）作为最后一级。
 
 **Q：这些镜像安全吗？第三方会不会改我的包？**
 镜像都是透明转发，实测 SHA256 与源文件一致。但这个保证来自你自己的校验，不是来自镜像——**所以客户端必须校验 SHA256**。这也是为什么清单里 `sha256` 字段不能省。

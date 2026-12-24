@@ -6,8 +6,10 @@
   "preferMirror": true,
   "mirrors": [
     "https://ghgo.de5.net",
+    "https://ghproxy.felicity.land",
     "https://gh-proxy.com",
-    "https://gh.07150721.xyz"
+    "https://gh.07150721.xyz",
+    "https://pull.525301.xyz"
   ],
   "manifestUrls": [
     "http://127.0.0.1:8765/manifest-live.json"

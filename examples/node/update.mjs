@@ -17,11 +17,14 @@ import { Readable } from 'node:stream';
 const REPO = 'yuan71058/update-channel';
 const MIRRORS = [
   'https://ghgo.de5.net',
+  'https://ghproxy.felicity.land',
   'https://gh-proxy.com',
   'https://www.gh-proxy.cn/github',
   'https://fastgit.cc',
   'https://gh.07150721.xyz',
   'https://gh.nxnow.top',
+  'https://pull.525301.xyz',
+  'https://ghproxy.net',
 ];
 // 只写规范化地址（raw + Release 回退），镜像由 candidates 统一套一次。
 // Gitee raw（如 https://gitee.com/<owner>/<repo>/raw/main/latest.json）也可直接加入，不会被套镜像。
